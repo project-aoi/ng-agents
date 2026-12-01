@@ -19,10 +19,11 @@
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
-| `NG_AGENT_RUNNERS` | 自动探测全部已安装 CLI | 逗号分隔的启用引擎列表（可选 `claude`、`codex`、`agy`、`opencode`），按顺序排列，首个为初始全局默认（例：`NG_AGENT_RUNNERS=claude,codex`） |
-| `NG_AGENT_BACKEND` | `auto` | 未设置 `NG_AGENT_RUNNERS` 时生效，用于限定单个引擎（`auto \| claude \| codex \| agy \| opencode`） |
+| `NG_AGENT_RUNNERS` | 自动探测全部已安装 CLI | 逗号分隔的启用引擎列表（可选 `claude`、`codex`、`agy`、`opencode`、`traex`），按顺序排列，首个为初始全局默认（例：`NG_AGENT_RUNNERS=traex,codex`） |
+| `NG_AGENT_BACKEND` | `auto` | 未设置 `NG_AGENT_RUNNERS` 时生效，用于限定单个引擎（`auto \| claude \| codex \| agy \| opencode \| traex`） |
 | `NG_CLAUDE_BIN` / `NG_CODEX_BIN` / `NG_AGY_BIN` | `claude` / `codex` / `agy` | 自定义各 CLI 引擎的可执行文件路径 |
 | `NG_OPENCODE_BIN` | `opencode` | OpenCode（v2.4.2 起）的可执行文件。未指定时先查 `PATH`，再查 `$HOME/.opencode/bin/opencode` |
+| `NG_TRAEX_BIN` | `traex` | TraeX 的可执行文件路径；使用 `traecli` 命令的环境可以指定为 `traecli` |
 | `NG_<CLI>_MODEL_STRONG` / `NG_<CLI>_MODEL_FAST` | 自动跟随 CLI 推荐 | 为单个 CLI 指定初始主力或轻量模型（例如 `NG_CLAUDE_MODEL_FAST=haiku`）；通过网页或控制面修改后会持久化到数据目录并优先生效 |
 | `NG_CLI_DEBUG` | 未设置 | 设为 `1` 时在服务端日志输出 CLI 进程的启动参数、工作目录与退出信息 |
 
@@ -36,7 +37,7 @@
 
 ## 多 Runner 与按层级模型配置
 
-启动时按 `claude → codex → agy → opencode` 探测，启用已安装且兼容的 Runner。未保存全局默认时使用顺序中的第一个。
+启动时按 `claude → codex → agy → opencode → traex` 探测，启用已安装且兼容的 Runner。未保存全局默认时使用顺序中的第一个。
 
 打开网页右上角 **「Runner 与模型默认配置」** 面板（或通过外部助手的 `get_models` / `configure_models` 工具），可以进行两层配置，修改会持久化保存到 `NG_DESK_DATA_DIR`（`default-runner.json`、`models.json`、`role-models.json`）：
 
@@ -59,6 +60,20 @@
    - `start_project`、`propose_project`、`dispatch`、`spawn_cell` 等工具说明中会自动列出各层级当前默认值，以及所有已启用 Runner 的可用模型和推理强度。
    - 派生新节点时可选填 `runner`、`model`、`effort`：全不填则跟随对应层级默认；也可单独传 `runner`、`effort` 或组合指定，方便在多阶段任务中按阶段切换执行配置。
    - 修改配置不会打断正在运行的回合；已存在且未固定参数的节点将在下次唤醒时按新配置运行。
+
+### 使用 TraeX 跑后台分身
+
+```sh
+NG_AGENT_RUNNERS=traex pnpm start
+```
+
+在「Runner 与模型默认配置」中选择 **TraeX**，再选择模型和该模型支持的推理强度。全局主力、轻量档及六个角色层级沿用同一套设置，选择会保存到工作台数据目录。模型列表通过 `traex debug models` 从本机 TraeX 的配置和登录状态读取；刷新时重新查询，不在项目里维护固定列表。
+
+可通过 `NG_TRAEX_MODEL_STRONG`、`NG_TRAEX_MODEL_FAST` 指定初始模型，模型 ID 使用 TraeX 返回的原值。若二进制不在 `PATH` 中，设置 `NG_TRAEX_BIN=/absolute/path/to/traex`。已保存的工作台设置优先于这些初始值。
+
+后台以 `traex exec --json` 运行，选定模型通过 `-m` 传入，推理强度通过 `model_reasoning_effort` 传入。复用本机 TraeX 的配置和登录，不修改用户配置；一般唤醒恢复原会话，原会话丢失时用工作台历史重建，插话会中断当前回合并在原会话处理补充指示。只读分身使用 `read-only` 沙箱，写入分身沿用工作台的宿主写入权限。
+
+后台进程会临时关闭外部助手的 `ng-desk` MCP 服务，使用自己的内核工具；日常 TraeX 会话仍可通过该服务操作工作台。
 
 ### 使用 OpenCode 跑后台分身
 
@@ -109,6 +124,7 @@ pnpm typecheck && pnpm test && pnpm build
 ```sh
 NG_LIVE_CLI=opencode NG_OPENCODE_MODEL_FAST=opencode/deepseek-v4.1-flash-free pnpm test --project @ng/loop cli-live
 NG_LIVE_OPENCODE_DESK=1 pnpm test --project @ng/gtd-desk opencode-live
+NG_LIVE_CLI=traex pnpm test --project @ng/loop cli-live
 ```
 
 第二条使用安装器路径、临时 XDG 目录及临时 HTTP 端口；可另设 `NG_LIVE_OPENCODE_DESK_CODEX_BIN` 指向 Codex 来实测跨 Runner 切换。

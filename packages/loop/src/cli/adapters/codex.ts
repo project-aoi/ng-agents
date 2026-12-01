@@ -133,7 +133,7 @@ class CodexDriver implements CliDriver {
         out.push({ type: "turn_end", ok: false, error: str(asRecord(msg["error"])["message"]) ?? "turn failed" });
         break;
       case "error":
-        if (typeof msg["message"] === "string") out.push({ type: "notice", text: `codex: ${msg["message"]}` });
+        if (typeof msg["message"] === "string") out.push({ type: "notice", text: `${this.#req.engine}: ${msg["message"]}` });
         break;
     }
     return out;
@@ -162,7 +162,7 @@ class CodexDriver implements CliDriver {
     }
     if (this.#isOurs(item)) return;
     if (item["type"] === "error") {
-      out.push({ type: "notice", text: `codex: ${str(item["message"]) ?? "error"}` });
+      out.push({ type: "notice", text: `${this.#req.engine}: ${str(item["message"]) ?? "error"}` });
       return;
     }
     if (item["type"] === "custom_tool_call_output" || item["type"] === "function_call_output") {

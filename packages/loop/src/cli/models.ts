@@ -16,6 +16,7 @@ import { spawnCli } from "./process";
  * - Claude Code: the `initialize` control request of its stream-json mode answers with `models[]` (the first entry is
  *   its "default (recommended)" alias with the model it resolves to).
  * - Codex: `codex debug models` prints the catalogue as JSON, with a `priority` (1 = shown first).
+ * - TraeX: `traex debug models` returns the same catalogue format for its configured provider and login.
  * - Antigravity: `agy models` prints `id<TAB>label` lines; the reasoning effort is part of the id
  *   (`gemini-4-carbon-high`), so the variants of one family are folded into one model with efforts.
  * - OpenCode: the private server's model API supplies provider IDs and native variant IDs without a prompt.
@@ -457,7 +458,7 @@ export async function listCliModels(engine: CliEngine, opts: ListCliModelsOption
   const timeoutMs = opts.timeoutMs ?? 45_000;
   let list: ParsedModels;
   if (engine === "claude") list = parseClaudeModels(await claudeInitialize(bin, env, timeoutMs, opts.exitGraceMs ?? 10_000));
-  else if (engine === "codex") list = parseCodexModels(JSON.parse(await run(bin, ["debug", "models"], env, timeoutMs)));
+  else if (engine === "codex" || engine === "traex") list = parseCodexModels(JSON.parse(await run(bin, ["debug", "models"], env, timeoutMs)));
   else if (engine === "agy") list = parseAgyModels(await run(bin, ["models"], env, timeoutMs));
   else if (engine === "opencode") list = await openCodeModels(bin, env, timeoutMs);
   else throw new Error(`Unknown CLI engine: ${engine satisfies never}`);

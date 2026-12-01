@@ -76,12 +76,22 @@ function sampleModels(workerSel: ModelsDTO["roles"]["worker"] = { mode: "inherit
       fast: { model: "opencode/flash-free", label: "Flash Free", effort: "low" },
     },
   };
+  const traexCat = {
+    ...codexCat,
+    engine: "traex" as const,
+    models: [{ id: "traex-flash", label: "traex-flash", efforts: ["low", "high", "max"] }],
+    recommended: { model: "traex-flash", label: "traex-flash", effort: "high" },
+    effective: {
+      strong: { model: "traex-flash", label: "traex-flash", effort: "high" },
+      fast: { model: "traex-flash", label: "traex-flash", effort: "low" },
+    },
+  };
   const workerEff = workerSel.mode === "custom"
     ? {
         runner: workerSel.runner,
         choice: {
           model: workerSel.model ?? (workerSel.runner === "opencode" ? "opencode/flash-free" : "gpt-6-codex"),
-          label: workerSel.runner === "opencode" ? "Flash Free" : "GPT-6 Codex",
+          label: workerSel.runner === "traex" ? "traex-flash" : workerSel.runner === "opencode" ? "Flash Free" : "GPT-6 Codex",
           effort: workerSel.effort ?? "xhigh",
         },
         inherited: false,
@@ -91,7 +101,7 @@ function sampleModels(workerSel: ModelsDTO["roles"]["worker"] = { mode: "inherit
   return {
     available: true,
     engine: "claude",
-    runners: ["claude", "codex", "opencode"],
+    runners: ["claude", "codex", "opencode", "traex"],
     models: claudeCat.models,
     recommended: claudeCat.recommended,
     recommendedFast: claudeCat.recommendedFast,
@@ -99,7 +109,7 @@ function sampleModels(workerSel: ModelsDTO["roles"]["worker"] = { mode: "inherit
     error: null,
     selection: claudeCat.selection,
     effective: claudeCat.effective,
-    catalogs: { claude: claudeCat, codex: codexCat, opencode: openCodeCat },
+    catalogs: { claude: claudeCat, codex: codexCat, opencode: openCodeCat, traex: traexCat },
     roles: {
       desk: { mode: "inherit" },
       project: { mode: "inherit" },
@@ -179,6 +189,11 @@ it("lets the owner configure per-role runner, model and effort in the model pane
   await selectValue("执行分身 推理强度", "high");
   expect(document.body.textContent).toContain("OpenCode · Flash Free · high");
 
+  await selectValue("执行分身 Runner", "traex");
+  await selectValue("执行分身 模型", "traex-flash");
+  await selectValue("执行分身 推理强度", "max");
+  expect(document.body.textContent).toContain("TraeX · traex-flash · max");
+
   await selectValue("执行分身 Runner", "");
   expect(puts).toEqual([
     { role: "worker", mode: "custom", runner: "codex" },
@@ -187,6 +202,9 @@ it("lets the owner configure per-role runner, model and effort in the model pane
     { role: "worker", mode: "custom", runner: "opencode" },
     { role: "worker", mode: "custom", runner: "opencode", model: "opencode/flash-free" },
     { role: "worker", mode: "custom", runner: "opencode", model: "opencode/flash-free", effort: "high" },
+    { role: "worker", mode: "custom", runner: "traex" },
+    { role: "worker", mode: "custom", runner: "traex", model: "traex-flash" },
+    { role: "worker", mode: "custom", runner: "traex", model: "traex-flash", effort: "max" },
     { role: "worker", mode: "inherit" },
   ]);
 });

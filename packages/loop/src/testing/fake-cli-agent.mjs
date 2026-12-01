@@ -2,7 +2,7 @@
 // Deterministic stand-in for the CLI agents, speaking each one's real wire format (captured from claude 2.1.326,
 // codex-cli 0.167.0, agy 1.5.8 and OpenCode 2.4.2) and acting as a real MCP client of the kernel's tool bridge.
 //
-//   node fake-cli-agent.mjs <claude|codex|agy|opencode> [the CLI's own arguments...]
+//   node fake-cli-agent.mjs <claude|codex|agy|opencode|traex> [the CLI's own arguments...]
 //
 // FAKECLI_SCENARIO = JSON file { store, log, turns: [{ actions: [...] }] }. Each user input (first prompt, steer,
 // resume prompt) consumes the next turn, counted across processes in `<store>/turn`. Actions:
@@ -540,7 +540,7 @@ async function opencode() {
 }
 
 if (engine === "claude") await claude();
-else if (engine === "codex") await codex();
+else if (engine === "codex" || engine === "traex") await codex();
 else if (engine === "agy") await agy();
 else if (engine === "opencode") await opencode();
 else {

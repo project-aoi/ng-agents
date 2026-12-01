@@ -205,6 +205,7 @@ export const RUNNER_NAMES: Readonly<Record<RunnerDTO, string>> = {
   codex: "Codex",
   agy: "Antigravity",
   opencode: "OpenCode",
+  traex: "TraeX",
 };
 export type CellRoleDTO = "desk" | "project" | "worker" | "hub" | "checker" | "sensor";
 export type RoleModelSelectionDTO =

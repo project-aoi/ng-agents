@@ -210,7 +210,7 @@ export function isPerson(kernel: DeskKernel, principalId: string): boolean {
   return kind === "owner" || kind === "agent";
 }
 
-const AGENT_NAMES: Readonly<Record<string, string>> = { claude: "Claude Code", codex: "Codex", agy: "Antigravity", opencode: "OpenCode", antigravity: "Antigravity" };
+const AGENT_NAMES: Readonly<Record<string, string>> = { claude: "Claude Code", codex: "Codex", agy: "Antigravity", opencode: "OpenCode", traex: "TraeX", traecli: "TraeX", antigravity: "Antigravity" };
 
 /** "你" · "你（经编码助手）" · "你（经 Claude Code）" */
 export function personLabel(kernel: DeskKernel, principalId: string, sender?: { id?: string; displayName?: string }): string {

@@ -2,7 +2,7 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createEnvelope, createRegistry, makeBounds, TOOL_KINDS, type Address, type CliEngine, type PolicyBounds, type Registry, type RunOutcome, type Envelope } from "@ng/protocol";
+import { CLI_ENGINES, createEnvelope, createRegistry, makeBounds, TOOL_KINDS, type Address, type CliEngine, type PolicyBounds, type Registry, type RunOutcome, type Envelope } from "@ng/protocol";
 import {
   CLI_FORK_SESSION_KEY,
   CLI_SESSION_KEY,
@@ -114,7 +114,7 @@ function systemTexts(s: Setup): string[] {
   const texts =
     s.fake.engine === "claude"
       ? log.filter((e) => e.type === "claude_system").map((e) => e["text"])
-      : s.fake.engine === "codex"
+      : s.fake.engine === "codex" || s.fake.engine === "traex"
         ? log.filter((e) => e.type === "codex_config").map((e) => e["developerInstructions"])
         : s.fake.engine === "opencode"
           ? log.filter((e) => e.type === "opencode_config").map((e) => e["system"])
@@ -122,7 +122,7 @@ function systemTexts(s: Setup): string[] {
   return texts.filter((t): t is string => typeof t === "string");
 }
 
-const ENGINES: CliEngine[] = ["claude", "codex", "agy", "opencode"];
+const ENGINES = CLI_ENGINES;
 
 describe.each(ENGINES)("CLI loop with a fake %s", (engine) => {
   it("runs a kernel tool through the MCP bridge, mirrors the transcript and records the session (read-only cell)", async () => {
@@ -165,7 +165,7 @@ describe.each(ENGINES)("CLI loop with a fake %s", (engine) => {
       expect(argv).toContain("--permission-mode dontAsk");
       expect(argv).toContain("--permission-prompts none");
       expect(argv).not.toContain("--settings");
-    } else if (engine === "codex") {
+    } else if (engine === "codex" || engine === "traex") {
       expect(argv).toContain("-s read-only");
       expect(argv).toContain('approval_policy="never"');
       expect(argv).toContain('default_tools_approval_mode="approve"');
@@ -187,7 +187,7 @@ describe.each(ENGINES)("CLI loop with a fake %s", (engine) => {
     expect(tools).not.toContain("job_start"); // job tools need bash, which a read-only cell lacks
     // secrets and kernel configuration never reach the CLI — only the mark that a workbench cell started it
     for (const e of s.fake.log().filter((x) => x.type === "argv")) {
-      expect((e["envNames"] as string[]).sort()).toEqual(engine === "opencode" ? ["ANTHROPIC_API_KEY", WORKBENCH_CELL_ENV] : [WORKBENCH_CELL_ENV]);
+      expect((e["envNames"] as string[]).sort()).toEqual((engine === "opencode" || engine === "traex") ? ["ANTHROPIC_API_KEY", WORKBENCH_CELL_ENV] : [WORKBENCH_CELL_ENV]);
     }
   });
 
@@ -213,7 +213,7 @@ describe.each(ENGINES)("CLI loop with a fake %s", (engine) => {
     if (engine === "claude") {
       expect(argv[argv.indexOf("--permission-mode") + 1]).toBe("bypassPermissions");
       for (const f of ["--restricted", "--strict-mcp-config", "--tools", "--settings"]) expect(argv).not.toContain(f);
-    } else if (engine === "codex") {
+    } else if (engine === "codex" || engine === "traex") {
       expect(argv[argv.indexOf("-s") + 1]).toBe("danger-full-access");
       expect(argv.join(" ")).not.toContain("network_access=false");
       expect(argv).not.toContain("--ignore-rules");
@@ -372,7 +372,7 @@ describe.each(ENGINES)("CLI loop with a fake %s", (engine) => {
     // the frozen system text goes in through the CLI's own mechanism on the fresh session only
     if (engine === "claude") {
       expect(l1!.argv).toContain("--append-system-prompt-file");
-    } else if (engine === "codex") {
+    } else if (engine === "codex" || engine === "traex") {
       const cfg = s.fake.log().filter((e) => e.type === "codex_config");
       expect(cfg[0]!["developerInstructions"]).toContain("You are a test cell.");
       expect(cfg[1]!["developerInstructions"]).toBeNull();
@@ -438,7 +438,7 @@ describe.each(ENGINES)("CLI loop with a fake %s", (engine) => {
     expect(ev.some((e) => e.kind === "system_note" && e.text.includes("use the other repo"))).toBe(true);
     expect(ev.some((e) => e.kind === "assistant_text" && e.text === "steered!")).toBe(true);
     expect(s.fake.prompts()[1]).toContain("use the other repo");
-    if (engine === "codex" || engine === "opencode") {
+    if (engine === "codex" || engine === "traex" || engine === "opencode") {
       // no live input: interrupted and resumed with the steer text
       expect(launches(s).map((l) => l.session?.mode ?? "fresh")).toEqual(["fresh", "resume"]);
     } else {

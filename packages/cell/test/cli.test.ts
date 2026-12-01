@@ -114,7 +114,7 @@ describe("kernel with CLI engines", () => {
     const fakes = tempDir("fake-cli");
     const agy = installFakeCli(fakes, "agy", [{ actions: [{ mcp: "set_state", args: { patches: { via: "agy" } } }] }]);
     const missing = `${fakes}/not-installed`;
-    expect(() => createKernel({ dataDir: tempDir("missing-cli"), agentBackend: "auto", cli: { claude: { bin: missing }, codex: { bin: missing }, agy: { bin: missing }, opencode: { bin: missing } } })).toThrow(/installed CLI agent.*opencode/);
+    expect(() => createKernel({ dataDir: tempDir("missing-cli"), agentBackend: "auto", cli: { claude: { bin: missing }, codex: { bin: missing }, agy: { bin: missing }, opencode: { bin: missing }, traex: { bin: missing } } })).toThrow(/installed CLI agent.*traex/);
 
     const h = await boot({ kernel: { loop: undefined, agentBackend: "auto", cli: { claude: { bin: missing }, codex: { bin: missing }, agy: cliOpts(agy) } } });
     expect(h.kernel.agentBackend).toBe("agy");
