@@ -30,6 +30,7 @@ export {
 } from "./env";
 export { claudeAdapter, claudeArgs, claudeBuiltinTools } from "./adapters/claude";
 export { codexAdapter, codexArgs, codexSandboxMode, WORKBENCH_AGENT_PLUGIN } from "./adapters/codex";
+export { traexAdapter } from "./adapters/traex";
 export { agyAdapter, agyArgs, agyPermissionAllowed } from "./adapters/agy";
 export { opencodeAdapter, opencodeArgs } from "./adapters/opencode";
 export { kernelSystem } from "./instructions";

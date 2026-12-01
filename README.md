@@ -6,12 +6,12 @@
 
 **运行在本机的多 Agent 工程工作台**
 
-把本机已有的 Claude Code、Codex、Antigravity 和 OpenCode 组织成持续运转的后台团队：<br />
+把本机已有的 Claude Code、Codex、Antigravity、OpenCode 和 TraeX 组织成持续运转的后台团队：<br />
 多个研发与调研项目并行推进，只在需要拍板或审阅文稿时提醒你。
 
 [![Node.js >= 24](https://img.shields.io/badge/Node.js-%3E%3D24-339933?logo=node.js&logoColor=white)](package.json)
 [![pnpm 12](https://img.shields.io/badge/pnpm-12.21-F69220?logo=pnpm&logoColor=white)](package.json)
-[![CLI Runners](https://img.shields.io/badge/CLI%20Runners-Claude%20Code%20%7C%20Codex%20%7C%20Antigravity%20%7C%20OpenCode-2563EB)](docs/configuration.md)
+[![CLI Runners](https://img.shields.io/badge/CLI%20Runners-Claude%20Code%20%7C%20Codex%20%7C%20Antigravity%20%7C%20OpenCode%20%7C%20TraeX-2563EB)](docs/configuration.md)
 [![Local-First SQLite](https://img.shields.io/badge/Storage-Local%20SQLite-0F766E)](docs/configuration.md)
 
 [界面预览](#界面预览) · [核心能力](#核心能力) · [快速开始](#快速开始) · [外部助手接入](apps/gtd-desk/main-agent/ng-desk/README.md) · [配置与安全](docs/configuration.md)
@@ -83,7 +83,7 @@
 - **多项目并行与可停靠研究**：同时推进多个仓库的研发、排障或文档任务；尚不急着动手的想法可以先完成前期调研并停靠到「以后再说」，保留全部报告与上下文，随时重新启动。
 - **带版本保护的人机协作**：立项方案与报告文稿均带版本号，支持在网页里展开专注编辑；若后台在你编辑期间产出新版，系统会保留你的草稿并提示对照合并，确认决策时核对所见版本，避免盲目覆盖。
 - **随时介入的透明工作流**：每个后台分身的操作步骤、命令输出、所在目录与产物都可随时翻查；既可顺着原会话发消息唤醒继续做，也可随时暂停或叫停（代码文件与 Git 分支保留原样）。
-- **多 CLI 引擎按角色协同**：启动时自动探测本机已安装的 `claude`、`codex`、`agy`、`opencode`，支持按总助理、项目协调、执行分身、领域中枢、外部盯梢、信源巡检六个层级定制默认模型，也能在多阶段任务中按阶段切换配置。
+- **多 CLI 引擎按角色协同**：启动时自动探测本机已安装的 `claude`、`codex`、`agy`、`opencode`、`traex`，支持按总助理、项目协调、执行分身、领域中枢、外部盯梢、信源巡检六个层级定制默认模型，也能在多阶段任务中按阶段切换配置。
 - **网页与外部主代理双入口**：除浏览器界面外，工作台通过 `ng-desk-mcp` 与内置技能无缝接入日常使用的 **Antigravity**、**Codex** 或 **Claude Code**，网页端与外部助手操作权限完全对等。
 - **随手记、定时信源与习惯沉淀**：底部输入框支持随时丢入想法、链接或粘贴图片（纯收藏与个人提醒直接办好，到期自动进入待办）；定时信源支持模型初筛与零 Token 本地脚本，配合周回顾沉淀长期偏好与检查清单。
 
@@ -93,7 +93,7 @@
 
 - **Node.js** `>= 24`
 - **pnpm**（仓库指定 `12.21.0`，可通过 `corepack enable` 启用）
-- 至少安装并登录一个本地 CLI 引擎：[`claude`](https://docs.anthropic.com/en/docs/claude-code)（Claude Code）、[`codex`](https://github.com/openai/codex)（Codex）、`agy`（Antigravity）或 [`opencode`](https://opencode.ai/docs/cli/)（OpenCode，v2.4.2 起）
+- 至少安装并登录一个本地 CLI 引擎：[`claude`](https://docs.anthropic.com/en/docs/claude-code)（Claude Code）、[`codex`](https://github.com/openai/codex)（Codex）、`agy`（Antigravity）、[`opencode`](https://opencode.ai/docs/cli/)（OpenCode，v2.4.2 起）或 `traex`（TraeX）
 
 ### 3 步启动
 

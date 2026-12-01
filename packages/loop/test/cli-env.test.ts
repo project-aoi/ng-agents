@@ -24,6 +24,8 @@ describe("CLI environment", () => {
       PATH: "/usr/bin",
       CLAUDE_CONFIG_DIR: "/home/u/.claude-alt",
       CODEX_HOME: "/home/u/.codex",
+      TRAECLI_THREAD_ID: "parent-thread",
+      TRAECLI_SESSION_INBOX: "/tmp/parent-inbox",
       NG_DESK_HOST: "0.0.0.0",
       NG_DESK_DATA_DIR: "/home/u/.ng-desk",
       NG_AGENT_BACKEND: "claude",
@@ -36,6 +38,23 @@ describe("CLI environment", () => {
     expect(env).toEqual({ HOME: "/home/u", PATH: "/usr/bin", CLAUDE_CONFIG_DIR: "/home/u/.claude-alt", CODEX_HOME: "/home/u/.codex" });
     expect(cliEnvironment({ ANTHROPIC_API_KEY: "k", NG_DESK_DATA_DIR: "/d" }, { keep: ["ANTHROPIC_API_KEY"], set: { A: "1" } })).toEqual({ ANTHROPIC_API_KEY: "k", A: "1" });
     expect(cliEnvironment({ GITHUB_TOKEN: "g" }, { drop: [/TOKEN$/] })).toEqual({});
+  });
+
+  it("keeps TraeX provider credentials and config without inheriting the parent's session", () => {
+    expect(cliEnvironment({
+      HOME: "/home/u",
+      TRAE_HOME: "/home/u/.trae-alt",
+      ANTHROPIC_API_KEY: "provider-key",
+      ANTHROPIC_BASE_URL: "https://provider.example",
+      TRAECLI_THREAD_ID: "parent-thread",
+      TRAECLI_SESSION_INBOX: "/tmp/parent-inbox",
+      NG_AGENT_RUNNERS: "traex",
+    }, { engine: "traex" })).toEqual({
+      HOME: "/home/u",
+      TRAE_HOME: "/home/u/.trae-alt",
+      ANTHROPIC_API_KEY: "provider-key",
+      ANTHROPIC_BASE_URL: "https://provider.example",
+    });
   });
 });
 

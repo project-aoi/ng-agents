@@ -6,7 +6,7 @@ import type { CliModels } from "./types";
 
 export type AgentBackendSetting = "auto" | AgentEngine;
 
-export const DEFAULT_CLI_BINS: Readonly<Record<CliEngine, string>> = { claude: "claude", codex: "codex", agy: "agy", opencode: "opencode" };
+export const DEFAULT_CLI_BINS: Readonly<Record<CliEngine, string>> = { claude: "claude", codex: "codex", agy: "agy", opencode: "opencode", traex: "traex" };
 
 /**
  * The local CLI receives its own login environment, with workbench settings and parent session markers removed.
@@ -21,6 +21,8 @@ export const CLI_ENV_DROP: readonly (string | RegExp)[] = [
   "CLAUDE_EFFORT",
   /^CLAUDE_CODE_(ENTRYPOINT|SESSION_ID|CHILD_SESSION|SESSION_ATTENDED|MESSAGING_.*|EXECPATH|SSE_PORT)$/,
   /^CODEX_(THREAD_ID|SANDBOX.*|SESSION_ID|INTERNAL_.*)$/,
+  "TRAECLI_THREAD_ID",
+  "TRAECLI_SESSION_INBOX",
   /^OPENCODE_(CONFIG(?:_CONTENT|_DIR)?|DISABLE_PROJECT_CONFIG|SERVER(?:_.*)?|PASSWORD|PERMISSION|DB)$/,
   /^ANTIGRAVITY_(CONVERSATION_ID|PROJECT_ID|CSRF_TOKEN|LS_ADDRESS|SIDECAR_.*)$/,
 ];
@@ -34,7 +36,7 @@ export function cliEnvironment(
   opts: { engine?: CliEngine; keep?: readonly string[]; drop?: readonly (string | RegExp)[]; set?: Record<string, string> } = {},
 ): Record<string, string> {
   const keep = new Set(opts.keep ?? []);
-  const rules = [...CLI_ENV_DROP.filter((rule) => !(opts.engine === "opencode" && typeof rule === "string" && rule.startsWith("ANTHROPIC_"))), ...(opts.drop ?? [])];
+  const rules = [...CLI_ENV_DROP.filter((rule) => !((opts.engine === "opencode" || opts.engine === "traex") && typeof rule === "string" && rule.startsWith("ANTHROPIC_"))), ...(opts.drop ?? [])];
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(base)) {
     if (v === undefined) continue;

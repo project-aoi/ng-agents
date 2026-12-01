@@ -240,6 +240,47 @@ describe("without a CLI backend", () => {
 });
 
 describe("runner selection", () => {
+  it("runs TraeX with the selected role model and restores model settings after restart", async () => {
+    const clock = new ManualClock(T0);
+    const traex = installFakeCli(tempDir("traex-bin"), "traex", [{ actions: [{ text: "checked" }] }]);
+    const models: CliModelInfo[] = [
+      { id: "traex-pro", label: "traex-pro", efforts: ["high", "xhigh"] },
+      { id: "traex-flash", label: "traex-flash", efforts: ["low", "high", "max"] },
+    ];
+    const fetch = async (engine: CliEngine): Promise<CliModelCatalog> => ({
+      engine, models, recommended: { model: models[0]!.id, effort: "high" }, fetchedAt: clock.now(),
+    });
+    const opts = {
+      dataDir: tempDir("traex-model-settings"), clock,
+      env: { NG_AGENT_RUNNERS: "traex", NG_TRAEX_BIN: traex.bin },
+      detectCli: () => true,
+      kernel: { modelSwitch: { fetch }, cli: { traex: { bin: traex.bin, env: traex.env } } },
+    };
+    const d = await bootRealDesk(opts);
+    expect((await d.get<ModelsDTO>("/api/models")).catalogs.traex?.models).toEqual(models);
+    expect((await put(d, { tier: "strong", mode: "fixed", model: "traex-pro", effort: "high" })).status).toBe(200);
+    const worker = { mode: "custom", runner: "traex", model: "traex-flash", effort: "max" };
+    expect((await put(d, { role: "worker", ...worker })).status).toBe(200);
+    const started = await d.req<{ data: { cellId: string } }>("POST", "/api/agent/tools/spawn_cell", {
+      preset: "worker", title: "TraeX check", cwd: tempDir("traex-workspace"), instruction: "Check the record and report the result.",
+    });
+    expect(started.status).toBe(200);
+    expect(d.kernel.effectiveRunnerForRole("worker")).toMatchObject({
+      runner: "traex", choice: { model: "traex-flash", effort: "max" },
+    });
+    await d.kernel.idle();
+    expect(traex.launches()[0]).toEqual(expect.arrayContaining(["-m", "traex-flash", 'model_reasoning_effort="max"']));
+    expect(d.kernel.context.readStateSync(started.json.data.cellId, CLI_SESSION_KEY)).toMatchObject({
+      engine: "traex", model: "traex-flash@max",
+    });
+    await d.server.close();
+    const restarted = await bootRealDesk(opts);
+    const settings = await restarted.get<ModelsDTO>("/api/models");
+    expect(settings.engine).toBe("traex");
+    expect(settings.selection.strong).toEqual({ mode: "fixed", model: "traex-pro", effort: "high" });
+    expect(settings.roles.worker).toEqual(worker);
+  });
+
   it("keeps agy launch tools below 8,000 bytes with a large OpenCode catalog", async () => {
     const bins = tempDir("catalog-bins");
     const catalog = Array.from({ length: 75 }, (_, i): CliModelInfo => ({
@@ -533,7 +574,7 @@ describe("runner selection", () => {
   it("an enabled Claude Code no work goes to is not started for its models, until an explicit refresh or a role takes it", async () => {
     // A throw-away Claude Code process can spend the owner's login (see claudeInitialize), so nothing starts one unasked.
     const clock = new ManualClock(T0);
-    const calls: Record<CliEngine, number> = { claude: 0, codex: 0, agy: 0, opencode: 0 };
+    const calls: Record<CliEngine, number> = { claude: 0, codex: 0, agy: 0, opencode: 0, traex: 0 };
     const fetch = async (engine: CliEngine): Promise<CliModelCatalog> => {
       calls[engine]++;
       return { engine, models: [OPUS, SONNET], recommended: { model: "opus", effort: "xhigh" }, fetchedAt: clock.now() };
@@ -559,7 +600,7 @@ describe("runner selection", () => {
 
   it("caches catalogue fetch failures within cooldown so describeRunnerOptions does not repeatedly block", async () => {
     const clock = new ManualClock(T0);
-    const calls: Record<CliEngine, number> = { claude: 0, codex: 0, agy: 0, opencode: 0 };
+    const calls: Record<CliEngine, number> = { claude: 0, codex: 0, agy: 0, opencode: 0, traex: 0 };
     const fetch = async (engine: CliEngine): Promise<CliModelCatalog> => {
       calls[engine]++;
       if (engine === "codex") throw new Error("codex: not logged in");

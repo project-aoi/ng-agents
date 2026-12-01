@@ -144,6 +144,34 @@ describe("Codex: codex debug models", () => {
   });
 });
 
+describe("TraeX model discovery", () => {
+  it("reads the CLI catalogue without inference and preserves model IDs and supported efforts", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "ng-models-traex-"));
+    const models = [
+      { slug: "traex-flash", priority: 1, visibility: "list", supported_reasoning_levels: [{ effort: "max" }, { effort: "low" }] },
+      { slug: "traex-pro", priority: 0, visibility: "list", supported_reasoning_levels: [{ effort: "xhigh" }, { effort: "high" }] },
+      { slug: "hidden", visibility: "hide" },
+    ];
+    try {
+      const bin = join(dir, "traex");
+      writeFileSync(bin, `#!${process.execPath}\nif (process.argv.slice(2).join(" ") !== "debug models") process.exit(2);\nprocess.stdout.write(${JSON.stringify(JSON.stringify({ models }))});\n`, { mode: 0o755 });
+      const catalog = await listCliModels("traex", { bin });
+      expect(catalog).toMatchObject({
+        engine: "traex",
+        models: [
+          { id: "traex-pro", label: "traex-pro", efforts: ["high", "xhigh"] },
+          { id: "traex-flash", label: "traex-flash", efforts: ["low", "max"] },
+        ],
+        recommended: { model: "traex-pro", effort: "xhigh" },
+        recommendedFast: { model: "traex-flash", effort: "low" },
+      });
+      expect(launchChoice("traex", { model: "traex-pro", effort: "high" })).toEqual({ model: "traex-pro", effort: "high" });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("Antigravity: agy models", () => {
   const output = [
     "Fetching available models...",

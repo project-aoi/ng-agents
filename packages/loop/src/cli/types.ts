@@ -50,7 +50,7 @@ export interface LaunchRequest {
   cwd: string;
   caps: CliCapabilities;
   model: string | undefined;
-  /** Reasoning effort, for CLIs that take it separately from the model (Claude Code, Codex). */
+  /** Reasoning effort, for CLIs that take it separately from the model (Claude Code, Codex, TraeX). */
   effort?: string | undefined;
   /** Text appended to the CLI's own system prompt (fresh sessions). */
   system: string;
