@@ -7,6 +7,7 @@ import { agyAdapter, agyArgs, agyPermissionAllowed } from "../src/cli/adapters/a
 import { claudeAdapter, claudeArgs, claudeBuiltinTools } from "../src/cli/adapters/claude";
 import { codexAdapter, codexArgs, codexSandboxMode } from "../src/cli/adapters/codex";
 import { opencodeAdapter, opencodeArgs } from "../src/cli/adapters/opencode";
+import { cursorAdapter, cursorArgs, cursorPermissionAllowed } from "../src/cli/adapters/cursor";
 import { HOST_UNSANDBOXED } from "../src/cli/adapters/util";
 import type { CliCapabilities, CliDriver, CliEvent, LaunchRequest } from "../src/cli/types";
 
@@ -248,6 +249,123 @@ describe("agy adapter", () => {
     const d = (name: CaseName) => agyAdapter().describePermissions(capsOf(name));
     expect(d("host-write")).toContain("host access, writing");
     expect(d("host-write")).toContain("approves every permission request");
+    expect(d("host-write")).toContain(HOST_UNSANDBOXED);
+    expect(d("host-read")).toContain("host access, read-only");
+    expect(d("host-read")).toContain("rejects every edit/delete/move, command");
+    expect(d("host-read")).not.toContain("unsandboxed");
+  });
+});
+
+describe("cursor adapter", () => {
+  it.each(["host-write", "host-read"] as const)("%s: launches cursor-agent acp with optional --model and never --effort or --force", (name) => {
+    const plain = launch("cursor", capsOf(name), { bin: "cursor-agent", extraArgs: ["--trust"] });
+    expect(cursorArgs(plain)).toEqual(["acp", "--trust"]);
+    expect(cursorAdapter().createDriver(plain).argv).toEqual(["cursor-agent", "acp", "--trust"]);
+
+    const withModel = launch("cursor", capsOf(name), { bin: "cursor-agent", model: "gpt-5.2-codex-xhigh" });
+    const argv = cursorArgs(withModel);
+    expect(argv).toEqual(["--model", "gpt-5.2-codex-xhigh", "acp"]);
+    for (const forbidden of ["--sandbox", "--force", "--yolo", "--effort", "--mcp-config"]) {
+      expect(argv).not.toContain(forbidden);
+    }
+  });
+
+  const inside = `${ROOT}/src/a.ts`;
+  const outside = "/home/owner/other-repo/b.ts";
+  const calls: [string, Record<string, unknown>, boolean, boolean][] = [
+    ["kernel MCP tool (mcp_ng_)", { kind: "other", name: "mcp_ng_set_state" }, true, true],
+    ["kernel MCP tool (mcp__ng__)", { kind: "other", name: "mcp__ng__set_state" }, true, true],
+    ["kernel MCP tool (ng/)", { kind: "other", name: "ng/save_artifact" }, true, true],
+    ["kernel MCP tool (Mcp pattern)", { kind: "other", title: "Mcp(ng, wait)" }, true, true],
+    ["kernel MCP tool (server field)", { kind: "other", server: "ng", name: "report_to_parent" }, true, true],
+    ["kernel MCP tool by Run title", { kind: "exec", title: "Run mcp_ng_wait" }, true, true],
+    ["read inside", { kind: "read", locations: [{ path: inside }] }, true, true],
+    ["read outside", { kind: "read", locations: [{ path: outside }] }, true, true],
+    ["search outside", { kind: "search", rawInput: { path: "/etc" } }, true, true],
+    ["think", { kind: "think" }, true, true],
+    ["edit inside", { kind: "edit", locations: [{ path: inside }] }, true, false],
+    ["delete outside", { kind: "delete", locations: [{ path: outside }] }, true, false],
+    ["move outside", { kind: "move", locations: [{ path: inside }, { path: outside }] }, true, false],
+    ["exec command", { kind: "exec", title: "rm -rf build" }, true, false],
+    ["execute command", { kind: "execute", title: "git commit" }, true, false],
+    ["fetch", { kind: "fetch", title: "https://cursor.com" }, true, true],
+    ["switch_mode", { kind: "switch_mode" }, true, false],
+    ["other MCP server", { kind: "other", name: "mcp_github_create_pr" }, true, false],
+    ["no kind", { title: "something" }, true, false],
+  ];
+  const names: CaseName[] = ["host-write", "host-read"];
+
+  it.each(calls)("permission: %s", (_label, toolCall, ...expected) => {
+    const got = names.map((n) => cursorPermissionAllowed(toolCall, capsOf(n), SERVER));
+    expect(got).toEqual(expected);
+  });
+
+  it("follows the web flag for fetches and chooses allow-once over allow-always so ~/.cursor/permissions.json stays untouched", () => {
+    expect(cursorPermissionAllowed({ kind: "fetch" }, { ...capsOf("host-write"), web: false }, SERVER)).toBe(false);
+    expect(cursorPermissionAllowed({ kind: "fetch" }, { ...capsOf("host-read"), web: false }, SERVER)).toBe(false);
+
+    const io = recordingIo();
+    const driver = cursorAdapter().createDriver(launch("cursor", capsOf("host-write"), { bin: "cursor-agent" }));
+    driver.onLine(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: 77,
+        method: "session/request_permission",
+        params: {
+          sessionId: "sess_1",
+          toolCall: { toolCallId: "call_1", kind: "exec", title: "pnpm test" },
+          options: [
+            { optionId: "always", kind: "allow-always", name: "Allow Always" },
+            { optionId: "once", kind: "allow-once", name: "Allow Once" },
+            { optionId: "deny", kind: "reject-once", name: "Reject" },
+          ],
+        },
+      }),
+      io,
+    );
+    expect(io.written).toEqual([{ jsonrpc: "2.0", id: 77, result: { outcome: { outcome: "selected", optionId: "once" } } }]);
+  });
+
+  it("authenticates with cursor_login before session/new, and answers blocking Cursor dialogs without waiting", () => {
+    const io = recordingIo();
+    const driver = cursorAdapter().createDriver(launch("cursor", capsOf("host-write"), { bin: "cursor-agent" }));
+    driver.start(io);
+    const init = io.written.at(-1)!;
+    expect(init).toMatchObject({ method: "initialize" });
+    const afterInit = driver.onLine(JSON.stringify({
+      jsonrpc: "2.0",
+      id: init["id"],
+      result: { protocolVersion: 1, agentCapabilities: { loadSession: true }, authMethods: [{ id: "cursor_login" }] },
+    }), io);
+    expect(afterInit).toEqual([]);
+    const auth = io.written.at(-1)!;
+    expect(auth).toMatchObject({ method: "authenticate", params: { methodId: "cursor_login" } });
+    driver.onLine(JSON.stringify({ jsonrpc: "2.0", id: auth["id"], result: {} }), io);
+    expect(io.written.at(-1)).toMatchObject({ method: "session/new" });
+
+    const asked = driver.onLine(JSON.stringify({
+      jsonrpc: "2.0",
+      id: 9,
+      method: "cursor/ask_question",
+      params: { title: "Which mode?", questions: [] },
+    }), io);
+    expect(asked).toEqual([{ type: "notice", text: 'cursor: skipped ask_question "Which mode?"' }]);
+    expect(io.written.at(-1)).toMatchObject({ id: 9, result: { outcome: { outcome: "skipped" } } });
+
+    const planned = driver.onLine(JSON.stringify({
+      jsonrpc: "2.0",
+      id: 10,
+      method: "cursor/create_plan",
+      params: { name: "Tighten layout", plan: "1. look" },
+    }), io);
+    expect(planned).toEqual([{ type: "notice", text: 'cursor: accepted plan "Tighten layout"' }]);
+    expect(io.written.at(-1)).toMatchObject({ id: 10, result: { outcome: { outcome: "accepted" } } });
+  });
+
+  it("describes each mode truthfully", () => {
+    const d = (name: CaseName) => cursorAdapter().describePermissions(capsOf(name));
+    expect(d("host-write")).toContain("host access, writing");
+    expect(d("host-write")).toContain("allow-once");
     expect(d("host-write")).toContain(HOST_UNSANDBOXED);
     expect(d("host-read")).toContain("host access, read-only");
     expect(d("host-read")).toContain("rejects every edit/delete/move, command");

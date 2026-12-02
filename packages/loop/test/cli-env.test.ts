@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -8,6 +8,7 @@ import {
   cliModelsFromEnv,
   createRoutingLoop,
   detectCli,
+  isIdeDesktopVersionOutput,
   parseAgentBackend,
   resolveAgentBackendFromEnv,
   resolveCliBin,
@@ -31,9 +32,21 @@ describe("CLI environment", () => {
       CLAUDECODE: "1",
       CLAUDE_CODE_SESSION_ID: "abc",
       CLAUDE_CODE_MESSAGING_TOKEN: "t",
+      CURSOR_CONFIG_DIR: "/home/u/.cursor",
+      CURSOR_API_KEY: "cur-key",
+      CURSOR_SESSION_ID: "cur-sess",
+      CURSOR_TRACE_ID: "cur-trace",
+      CURSOR_CLI_COMPAT: "1",
       UNDEFINED: undefined,
     });
-    expect(env).toEqual({ HOME: "/home/u", PATH: "/usr/bin", CLAUDE_CONFIG_DIR: "/home/u/.claude-alt", CODEX_HOME: "/home/u/.codex" });
+    expect(env).toEqual({
+      HOME: "/home/u",
+      PATH: "/usr/bin",
+      CLAUDE_CONFIG_DIR: "/home/u/.claude-alt",
+      CODEX_HOME: "/home/u/.codex",
+      CURSOR_CONFIG_DIR: "/home/u/.cursor",
+      CURSOR_API_KEY: "cur-key",
+    });
     expect(cliEnvironment({ ANTHROPIC_API_KEY: "k", NG_DESK_DATA_DIR: "/d" }, { keep: ["ANTHROPIC_API_KEY"], set: { A: "1" } })).toEqual({ ANTHROPIC_API_KEY: "k", A: "1" });
     expect(cliEnvironment({ GITHUB_TOKEN: "g" }, { drop: [/TOKEN$/] })).toEqual({});
   });
@@ -56,9 +69,49 @@ describe("agent backend resolution", () => {
     const fake = installFakeCli(dir, "codex");
     expect(detectCli("codex", { bin: fake.bin, refresh: true })).toBe("9.9.9");
     expect(detectCli("agy", { bin: join(dir, "missing-agy"), refresh: true })).toBeNull();
-    expect(resolveAgentBackendFromEnv({ NG_CLAUDE_BIN: join(dir, "missing"), NG_CODEX_BIN: fake.bin, NG_AGY_BIN: join(dir, "missing") })).toBe("codex");
+    expect(
+      resolveAgentBackendFromEnv({
+        NG_CLAUDE_BIN: join(dir, "missing"),
+        NG_CODEX_BIN: fake.bin,
+        NG_AGY_BIN: join(dir, "missing"),
+        NG_CURSOR_BIN: join(dir, "missing"),
+      }),
+    ).toBe("codex");
     expect(cliModelsFromEnv("claude", { NG_CLAUDE_MODEL_FAST: "haiku", NG_CLAUDE_MODEL_STRONG: "" })).toEqual({ fast: "haiku", strong: "" });
+    expect(cliModelsFromEnv("cursor", { NG_CURSOR_MODEL_STRONG: "composer-2.5" })).toEqual({ strong: "composer-2.5" });
     expect(cliModelsFromEnv("agy", {})).toBeUndefined();
+  });
+
+  it("distinguishes the headless cursor-agent CLI from Cursor's Electron IDE window launcher and resolves ~/.local/bin/cursor-agent", () => {
+    const ideWrapper = join(dir, "cursor-ide-launcher");
+    writeFileSync(
+      ideWrapper,
+      `#!/bin/sh\nif [ "$1" = "--version" ]; then\n  printf "3.32.4\\n0925c4b8226c56947c43f0b555fb98e187a7e020\\narm64\\n"\n  exit 0\nfi\nexit 99\n`,
+    );
+    chmodSync(ideWrapper, 0o755);
+    expect(isIdeDesktopVersionOutput("3.32.4\n0925c4b8226c56947c43f0b555fb98e187a7e020\narm64\n")).toBe(true);
+    expect(isIdeDesktopVersionOutput("2026.11.20-ab12cd3\n")).toBe(false);
+    expect(detectCli("cursor", { bin: ideWrapper, refresh: true })).toBeNull();
+
+    const homeDir = join(dir, "cursor-home");
+    const localBin = join(homeDir, ".local", "bin");
+    mkdirSync(localBin, { recursive: true });
+    const agentBin = join(localBin, "cursor-agent");
+    writeFileSync(agentBin, '#!/bin/sh\nprintf "2026.11.20-ab12cd3\\n"\n');
+    chmodSync(agentBin, 0o755);
+
+    const isolatedEnv = { HOME: homeDir, PATH: "/usr/bin:/bin" };
+    expect(resolveCliBin("cursor", { env: isolatedEnv })).toBe(agentBin);
+    expect(detectCli("cursor", { env: isolatedEnv, refresh: true })).toBe("2026.11.20-ab12cd3");
+    expect(resolveCliBin("cursor", { env: { HOME: join(dir, "empty-home"), PATH: "/usr/bin:/bin" } })).toBe("cursor-agent");
+
+    const renamedHome = join(dir, "agent-home");
+    const renamedBin = join(renamedHome, ".local", "bin");
+    mkdirSync(renamedBin, { recursive: true });
+    const renamed = join(renamedBin, "agent");
+    writeFileSync(renamed, '#!/bin/sh\nprintf "2026.11.21-cd34ef5\\n"\n');
+    chmodSync(renamed, 0o755);
+    expect(resolveCliBin("cursor", { env: { HOME: renamedHome, PATH: "/usr/bin:/bin" } })).toBe(renamed);
   });
 });
 

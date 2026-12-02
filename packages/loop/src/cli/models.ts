@@ -19,6 +19,8 @@ import { spawnCli } from "./process";
  * - Antigravity: `agy models` prints `id<TAB>label` lines; the reasoning effort is part of the id
  *   (`gemini-4-carbon-high`), so the variants of one family are folded into one model with efforts.
  * - OpenCode: the private server's model API supplies provider IDs and native variant IDs without a prompt.
+ * - Cursor: `cursor-agent models` (fallback `--list-models`) prints `id - label` lines; reasoning effort variants
+ *   (`gpt-5.2-codex-high`) are folded into their base family and re-expanded at launch.
  */
 
 export interface CliModelInfo {
@@ -205,11 +207,182 @@ export function parseAgyModels(text: string): ParsedModels {
   return parsed(models);
 }
 
+const ANSI_ESCAPE = /\x1b\[[0-9;]*[a-zA-Z]/g;
+const CURSOR_STATUS_TAG = /\s*\((?:(?:current|default)(?:\s*,\s*(?:current|default))*)\)\s*$/i;
+const CURSOR_EFFORT_SUFFIX = /^(.+)-(minimal|low|medium|high|xhigh|max|ultra)$/i;
+const CURSOR_PAREN_EFFORT = /^(.*\S)\s*\((minimal|low|medium|extra[-\s]+high|xhigh|high|max|ultra)\)$/i;
+const CURSOR_WORD_EFFORT = /^(.*?\S)\s+(extra[-\s]+high|xhigh|minimal|low|medium|high|max|ultra)$/i;
+
+function normalizeEffortToken(token: string): string {
+  const lower = token.toLowerCase().replace(/\s+/g, "-");
+  return lower === "extra-high" ? "xhigh" : lower;
+}
+
+interface RawCursorEntry {
+  rawId: string;
+  label: string;
+  description?: string;
+  isCurrent: boolean;
+  isDefault: boolean;
+}
+
+function parseRawCursorEntries(text: string): RawCursorEntry[] {
+  const clean = text.replace(ANSI_ESCAPE, "").trim();
+  if (!clean) return [];
+  if (clean.startsWith("{") || clean.startsWith("[")) {
+    try {
+      const json: unknown = JSON.parse(clean);
+      const root = asRecord(json);
+      const arr = Array.isArray(json)
+        ? (json as unknown[])
+        : Array.isArray(root["items"])
+          ? (root["items"] as unknown[])
+          : Array.isArray(root["models"])
+            ? (root["models"] as unknown[])
+            : [];
+      const entries: RawCursorEntry[] = [];
+      for (const item of arr.map(asRecord)) {
+        const rawId = str(item["id"]) ?? str(item["slug"]) ?? str(item["value"]);
+        if (!rawId || /\s/.test(rawId)) continue;
+        const rawLabel = str(item["displayName"]) ?? str(item["display_name"]) ?? str(item["label"]) ?? rawId;
+        const description = str(item["description"]);
+        entries.push({
+          rawId,
+          label: rawLabel.replace(CURSOR_STATUS_TAG, "").trim() || rawId,
+          ...(description ? { description } : {}),
+          isCurrent: item["current"] === true || /\bcurrent\b/i.test(rawLabel),
+          isDefault: item["default"] === true || item["isDefault"] === true || /\bdefault\b/i.test(rawLabel),
+        });
+      }
+      return entries;
+    } catch {
+      // Fall through to line-by-line text parsing.
+    }
+  }
+
+  const entries: RawCursorEntry[] = [];
+  for (const rawLine of clean.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    if (/^(available models|use a model with|tip:|loading|fetching)/i.test(line)) continue;
+
+    let rawId = "";
+    let rest = "";
+    let description: string | undefined;
+
+    const tab = line.indexOf("\t");
+    if (tab > 0) {
+      rawId = line.slice(0, tab).trim();
+      rest = line.slice(tab + 1).trim();
+    } else {
+      const dash = /^([a-zA-Z0-9._:-]+)\s+-\s+(.+)$/.exec(line);
+      if (dash) {
+        rawId = dash[1]!;
+        rest = dash[2]!.trim();
+      } else {
+        const bullet = /^[-*•]\s+([a-zA-Z0-9._:-]+)(?:\s+\((.+)\))?$/.exec(line);
+        if (!bullet) continue;
+        rawId = bullet[1]!;
+        const note = bullet[2]?.trim();
+        rest = note ? `${rawId} (${note})` : rawId;
+        if (note && !/^(current|default)(\s*,\s*(current|default))*$/i.test(note)) {
+          description = note;
+        }
+      }
+    }
+
+    if (!rawId || /\s/.test(rawId) || !rest) continue;
+    const tagMatch = CURSOR_STATUS_TAG.exec(rest);
+    const tagText = tagMatch?.[0] ?? "";
+    const isCurrent = /\bcurrent\b/i.test(tagText);
+    const isDefault = /\bdefault\b/i.test(tagText) || /\bdefault router\b/i.test(rest);
+    let label = rest.replace(CURSOR_STATUS_TAG, "").trim() || rawId;
+    if (description && label === `${rawId} (${description})`) {
+      label = rawId;
+    }
+    entries.push({
+      rawId,
+      label,
+      ...(description ? { description } : {}),
+      isCurrent,
+      isDefault,
+    });
+  }
+  return entries;
+}
+
 /**
- * A choice as the CLI is launched with it. Antigravity has no separate effort setting — the effort is the id's suffix.
+ * `cursor-agent models` / `cursor-agent --list-models` output → models.
+ * Folds `<family>-<effort>` variants into one family with `efforts` when parenthesized or paired with siblings,
+ * keeps `auto` selectable, and recommends the active/default concrete model (or the first concrete model).
+ */
+export function parseCursorModels(text: string): ParsedModels {
+  const entries = parseRawCursorEntries(text);
+  if (entries.length === 0) return parsed([]);
+
+  const familyCounts = new Map<string, number>();
+  const rawIds = new Set(entries.map((e) => e.rawId.toLowerCase()));
+  for (const e of entries) {
+    const sm = CURSOR_EFFORT_SUFFIX.exec(e.rawId);
+    if (!sm) continue;
+    const family = sm[1]!.toLowerCase();
+    familyCounts.set(family, (familyCounts.get(family) ?? (rawIds.has(family) ? 1 : 0)) + 1);
+  }
+
+  const models: CliModelInfo[] = [];
+  const byId = new Map<string, CliModelInfo>();
+  let currentConcrete: string | undefined;
+  let defaultConcrete: string | undefined;
+
+  for (const e of entries) {
+    const sm = CURSOR_EFFORT_SUFFIX.exec(e.rawId);
+    const suffixEffort = sm?.[2]?.toLowerCase();
+    const family = sm?.[1];
+    const pm = CURSOR_PAREN_EFFORT.exec(e.label);
+    const wm = !pm ? CURSOR_WORD_EFFORT.exec(e.label) : null;
+    const labelEffort = pm ? normalizeEffortToken(pm[2]!) : wm ? normalizeEffortToken(wm[2]!) : undefined;
+    const canFold =
+      Boolean(family && suffixEffort && labelEffort === suffixEffort) &&
+      Boolean(pm || (wm && (familyCounts.get(family!.toLowerCase()) ?? 0) >= 2));
+
+    const targetId = canFold ? family! : e.rawId;
+    const targetLabel = canFold ? (pm?.[1] ?? wm?.[1] ?? e.label) : e.label;
+
+    let info = byId.get(targetId);
+    if (!info) {
+      info = {
+        id: targetId,
+        label: targetLabel,
+        ...(e.description ? { description: e.description } : {}),
+        efforts: [],
+      };
+      byId.set(targetId, info);
+      models.push(info);
+    } else if (!canFold && e.rawId === targetId) {
+      info.label = targetLabel;
+      if (e.description && !info.description) info.description = e.description;
+    }
+    if (canFold && suffixEffort) {
+      info.efforts = sortEfforts([...info.efforts, suffixEffort]);
+    }
+    if (targetId.toLowerCase() !== "auto") {
+      if (e.isCurrent && !currentConcrete) currentConcrete = targetId;
+      if (e.isDefault && !defaultConcrete) defaultConcrete = targetId;
+    }
+  }
+
+  const preferred = currentConcrete ?? defaultConcrete ?? models.find((m) => m.id.toLowerCase() !== "auto")?.id ?? models[0]?.id;
+  return parsed(models, preferred);
+}
+
+/**
+ * A choice as the CLI is launched with it. Antigravity and Cursor have no separate `--effort` flag — the effort is the
+ * model id's suffix.
  */
 export function launchChoice(engine: CliEngine, choice: CliModelChoice): { model: string; effort: string | undefined } {
-  if (engine === "agy") return { model: choice.effort ? `${choice.model}-${choice.effort}` : choice.model, effort: undefined };
+  if (engine === "agy" || engine === "cursor") {
+    return { model: choice.effort ? `${choice.model}-${choice.effort}` : choice.model, effort: undefined };
+  }
   return { model: choice.model, effort: choice.effort };
 }
 
@@ -447,6 +620,18 @@ async function openCodeModels(bin: string, env: Record<string, string>, timeoutM
   }
 }
 
+async function runCursorModels(bin: string, env: Record<string, string>, timeoutMs: number): Promise<string> {
+  try {
+    return await run(bin, ["models"], env, timeoutMs);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/unknown (command|option)|unrecognized|invalid subcommand/i.test(msg)) {
+      return run(bin, ["--list-models"], env, timeoutMs);
+    }
+    throw err;
+  }
+}
+
 /** Ask the CLI for its models. Rejects when the CLI cannot be run or answers nothing usable. */
 export async function listCliModels(engine: CliEngine, opts: ListCliModelsOptions = {}): Promise<CliModelCatalog> {
   const bin = resolveCliBin(engine, opts);
@@ -460,6 +645,7 @@ export async function listCliModels(engine: CliEngine, opts: ListCliModelsOption
   else if (engine === "codex") list = parseCodexModels(JSON.parse(await run(bin, ["debug", "models"], env, timeoutMs)));
   else if (engine === "agy") list = parseAgyModels(await run(bin, ["models"], env, timeoutMs));
   else if (engine === "opencode") list = await openCodeModels(bin, env, timeoutMs);
+  else if (engine === "cursor") list = parseCursorModels(await runCursorModels(bin, env, timeoutMs));
   else throw new Error(`Unknown CLI engine: ${engine satisfies never}`);
   if (list.models.length === 0) throw new Error(`${bin} listed no models`);
   return { engine, ...list, fetchedAt: (opts.now ?? Date.now)() };

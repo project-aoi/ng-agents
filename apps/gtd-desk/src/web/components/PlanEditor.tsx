@@ -15,7 +15,6 @@ import { api } from "../api";
 import { useResource, useStatus, useToast, toFailure } from "../state";
 import { Spinner } from "./controls";
 
-
 interface PlanForm {
   title: string;
   outcome: string;

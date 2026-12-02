@@ -533,7 +533,7 @@ describe("runner selection", () => {
   it("an enabled Claude Code no work goes to is not started for its models, until an explicit refresh or a role takes it", async () => {
     // A throw-away Claude Code process can spend the owner's login (see claudeInitialize), so nothing starts one unasked.
     const clock = new ManualClock(T0);
-    const calls: Record<CliEngine, number> = { claude: 0, codex: 0, agy: 0, opencode: 0 };
+    const calls: Record<CliEngine, number> = { claude: 0, codex: 0, agy: 0, opencode: 0, cursor: 0 };
     const fetch = async (engine: CliEngine): Promise<CliModelCatalog> => {
       calls[engine]++;
       return { engine, models: [OPUS, SONNET], recommended: { model: "opus", effort: "xhigh" }, fetchedAt: clock.now() };
@@ -559,7 +559,7 @@ describe("runner selection", () => {
 
   it("caches catalogue fetch failures within cooldown so describeRunnerOptions does not repeatedly block", async () => {
     const clock = new ManualClock(T0);
-    const calls: Record<CliEngine, number> = { claude: 0, codex: 0, agy: 0, opencode: 0 };
+    const calls: Record<CliEngine, number> = { claude: 0, codex: 0, agy: 0, opencode: 0, cursor: 0 };
     const fetch = async (engine: CliEngine): Promise<CliModelCatalog> => {
       calls[engine]++;
       if (engine === "codex") throw new Error("codex: not logged in");

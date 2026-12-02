@@ -19,11 +19,12 @@
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
-| `NG_AGENT_RUNNERS` | 自动探测全部已安装 CLI | 逗号分隔的启用引擎列表（可选 `claude`、`codex`、`agy`、`opencode`），按顺序排列，首个为初始全局默认（例：`NG_AGENT_RUNNERS=claude,codex`） |
-| `NG_AGENT_BACKEND` | `auto` | 未设置 `NG_AGENT_RUNNERS` 时生效，用于限定单个引擎（`auto \| claude \| codex \| agy \| opencode`） |
+| `NG_AGENT_RUNNERS` | 自动探测全部已安装 CLI | 逗号分隔的启用引擎列表（可选 `claude`、`codex`、`agy`、`opencode`、`cursor`），按顺序排列，首个为初始全局默认（例：`NG_AGENT_RUNNERS=claude,codex,cursor`） |
+| `NG_AGENT_BACKEND` | `auto` | 未设置 `NG_AGENT_RUNNERS` 时生效，用于限定单个引擎（`auto \| claude \| codex \| agy \| opencode \| cursor`） |
 | `NG_CLAUDE_BIN` / `NG_CODEX_BIN` / `NG_AGY_BIN` | `claude` / `codex` / `agy` | 自定义各 CLI 引擎的可执行文件路径 |
 | `NG_OPENCODE_BIN` | `opencode` | OpenCode（v2.4.2 起）的可执行文件。未指定时先查 `PATH`，再查 `$HOME/.opencode/bin/opencode` |
-| `NG_<CLI>_MODEL_STRONG` / `NG_<CLI>_MODEL_FAST` | 自动跟随 CLI 推荐 | 为单个 CLI 指定初始主力或轻量模型（例如 `NG_CLAUDE_MODEL_FAST=haiku`）；通过网页或控制面修改后会持久化到数据目录并优先生效 |
+| `NG_CURSOR_BIN` | `cursor-agent` | Cursor CLI 的可执行文件。未出现在 `PATH` 时依次回退 `~/.local/bin/cursor-agent` 与当前安装脚本的 `~/.local/bin/agent`，并拒绝把仅打开窗口的桌面版 `cursor` 启动脚本误判为 Agent CLI |
+| `NG_<CLI>_MODEL_STRONG` / `NG_<CLI>_MODEL_FAST` | 自动跟随 CLI 推荐 | 为单个 CLI 指定初始主力或轻量模型（例如 `NG_CLAUDE_MODEL_FAST=haiku`、`NG_CURSOR_MODEL_STRONG=composer-2.5`）；通过网页或控制面修改后会持久化到数据目录并优先生效 |
 | `NG_CLI_DEBUG` | 未设置 | 设为 `1` 时在服务端日志输出 CLI 进程的启动参数、工作目录与退出信息 |
 
 ### 外部主代理 MCP 客户端（`ng-desk-mcp`）
@@ -36,7 +37,7 @@
 
 ## 多 Runner 与按层级模型配置
 
-启动时按 `claude → codex → agy → opencode` 探测，启用已安装且兼容的 Runner。未保存全局默认时使用顺序中的第一个。
+启动时按 `claude → codex → agy → opencode → cursor` 探测，启用已安装且兼容的 Runner。未保存全局默认时使用顺序中的第一个。
 
 打开网页右上角 **「Runner 与模型默认配置」** 面板（或通过外部助手的 `get_models` / `configure_models` 工具），可以进行两层配置，修改会持久化保存到 `NG_DESK_DATA_DIR`（`default-runner.json`、`models.json`、`role-models.json`）：
 
@@ -113,4 +114,4 @@ NG_LIVE_OPENCODE_DESK=1 pnpm test --project @ng/gtd-desk opencode-live
 
 第二条使用安装器路径、临时 XDG 目录及临时 HTTP 端口；可另设 `NG_LIVE_OPENCODE_DESK_CODEX_BIN` 指向 Codex 来实测跨 Runner 切换。
 
-如需将日常使用的 Antigravity 或 Codex 接入本机工作台，请继续阅读 [外部助手接入指南](../apps/gtd-desk/main-agent/ng-desk/README.md)。
+如需将日常使用的 Antigravity、Codex 或 Cursor 接入本机工作台，请继续阅读 [外部助手接入指南](../apps/gtd-desk/main-agent/ng-desk/README.md)。

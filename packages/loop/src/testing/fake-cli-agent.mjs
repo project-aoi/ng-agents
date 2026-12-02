@@ -2,7 +2,7 @@
 // Deterministic stand-in for the CLI agents, speaking each one's real wire format (captured from claude 2.1.326,
 // codex-cli 0.167.0, agy 1.5.8 and OpenCode 2.4.2) and acting as a real MCP client of the kernel's tool bridge.
 //
-//   node fake-cli-agent.mjs <claude|codex|agy|opencode> [the CLI's own arguments...]
+//   node fake-cli-agent.mjs <claude|codex|agy|opencode|cursor> [the CLI's own arguments...]
 //
 // FAKECLI_SCENARIO = JSON file { store, log, turns: [{ actions: [...] }] }. Each user input (first prompt, steer,
 // resume prompt) consumes the next turn, counted across processes in `<store>/turn`. Actions:
@@ -539,10 +539,145 @@ async function opencode() {
   process.exitCode = result.error ? 1 : 0;
 }
 
+// ======================= cursor (ACP) =======================
+async function cursor() {
+  let mcp = null;
+  let sessionId = null;
+  let current = null;
+  let pending = new Map();
+  let rid = 0;
+  const update = (u) => out({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update: u } });
+  const askClient = (method, params) =>
+    new Promise((resolve) => {
+      const id = `fake_${++rid}`;
+      pending.set(id, resolve);
+      out({ jsonrpc: "2.0", id, method, params });
+    });
+
+  async function prompt(id, rawText) {
+    let text = rawText;
+    const m = /^<instructions>\n([\s\S]*?)\n<\/instructions>\n\n([\s\S]*)$/.exec(rawText);
+    if (m) {
+      log({ type: "cursor_system", text: m[1] });
+      text = m[2];
+    }
+    log({ type: "prompt", text, session: sessionId });
+    recordPrompt(sessionId, text);
+    current = new AbortController();
+    const signal = current.signal;
+    const emit = {
+      text: (t) => update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: t } }),
+      mcpStart: (cid, name, args) => update({ sessionUpdate: "tool_call", toolCallId: cid, name: `mcp_ng_${name}`, rawInput: args, status: "in_progress", kind: "other", title: `Run mcp_ng_${name}` }),
+      mcpEnd: (cid, name) => update({ sessionUpdate: "tool_call_update", toolCallId: cid, name: `mcp_ng_${name}`, status: "completed", kind: "other" }),
+      native: async (cid, a) => {
+        const toolCall = { toolCallId: cid, name: a.native, kind: a.kind ?? "execute", title: a.native, rawInput: a.input ?? {}, status: "pending", ...(a.path ? { locations: [{ path: a.path }] } : {}) };
+        update({ sessionUpdate: "tool_call", ...toolCall });
+        const resp = await askClient("session/request_permission", {
+          sessionId,
+          toolCall,
+          options: [
+            { optionId: "opt-allow-always", name: "Allow Always", kind: "allow-always" },
+            { optionId: "opt-allow-once", name: "Allow Once", kind: "allow-once" },
+            { optionId: "opt-reject", name: "Reject", kind: "reject-once" },
+          ],
+        });
+        const picked = resp.result?.outcome?.optionId;
+        const allowed = picked === "opt-allow-once";
+        log({ type: "permission", tool: a.native, kind: toolCall.kind, allowed, optionId: picked });
+        update({ sessionUpdate: "tool_call_update", toolCallId: cid, name: a.native, status: allowed ? "completed" : "failed", content: [{ type: "content", content: { type: "text", text: allowed ? (a.output ?? "ok") : "denied" } }] });
+      },
+    };
+    const turn = nextTurn();
+    const running = runTurn(turn, emit, mcp, signal);
+    const r = turn.acknowledgeCancelDuringTool
+      ? await Promise.race([
+          running,
+          new Promise((resolve) => signal.addEventListener("abort", () => resolve({ stopped: true }), { once: true })),
+        ])
+      : await running;
+    if (current?.signal === signal) current = null;
+    if (r.error) out({ jsonrpc: "2.0", id, error: { code: -32603, message: r.error } });
+    else out({ jsonrpc: "2.0", id, result: { stopReason: turn.refused ? "refusal" : signal.aborted ? "cancelled" : "end_turn" } });
+  }
+
+  let buf = "";
+  process.stdin.setEncoding("utf8");
+  process.stdin.on("data", (d) => {
+    buf += d;
+    let nl;
+    while ((nl = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, nl);
+      buf = buf.slice(nl + 1);
+      if (!line.trim()) continue;
+      const msg = JSON.parse(line);
+      if (msg.method === undefined && pending.has(msg.id)) {
+        pending.get(msg.id)(msg);
+        pending.delete(msg.id);
+        continue;
+      }
+      switch (msg.method) {
+        case "initialize":
+          out({
+            jsonrpc: "2.0",
+            id: msg.id,
+            result: {
+              protocolVersion: 1,
+              agentCapabilities: { loadSession: true },
+              authMethods: [{ id: "cursor_login", name: "Cursor Login" }],
+            },
+          });
+          break;
+        case "session/new":
+        case "session/load": {
+          const p = msg.params;
+          if (msg.method === "session/load" && !sessionExists(p.sessionId)) {
+            out({ jsonrpc: "2.0", id: msg.id, error: { code: -32603, message: `Session not found: ${p.sessionId}` } });
+            break;
+          }
+          sessionId = msg.method === "session/load" ? p.sessionId : newSession();
+          log({ type: "acp_session", method: msg.method, cwd: p.cwd, model: argValue("--model") ?? null, mcpServers: p.mcpServers.map((s) => s.name) });
+          const s = p.mcpServers[0];
+          mcp = mcpClient({ command: s.command, args: s.args, env: Object.fromEntries(s.env.map((e) => [e.name, e.value])) });
+          void mcp.ready.then(() => {
+            if (msg.method === "session/load") {
+              update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "REPLAYED_HISTORY_SHOULD_BE_IGNORED" } });
+            }
+            out({
+              jsonrpc: "2.0",
+              id: msg.id,
+              result: { sessionId, models: { currentModelId: argValue("--model") ?? "cursor-fake" }, modes: { currentModeId: "agent" } },
+            });
+          });
+          break;
+        }
+        case "authenticate":
+          log({ type: "authenticate", methodId: msg.params?.methodId ?? null });
+          out({ jsonrpc: "2.0", id: msg.id, result: {} });
+          break;
+        case "session/prompt":
+          void prompt(msg.id, msg.params.prompt.map((b) => b.text).join("\n"));
+          break;
+        case "session/cancel":
+          log({ type: "cancel" });
+          current?.abort();
+          break;
+        default:
+          if (msg.id !== undefined) out({ jsonrpc: "2.0", id: msg.id, error: { code: -32601, message: "nope" } });
+      }
+    }
+  });
+  process.stdin.on("end", () => {
+    log({ type: "exit" });
+    mcp?.close();
+    process.exit(0);
+  });
+}
+
 if (engine === "claude") await claude();
 else if (engine === "codex") await codex();
 else if (engine === "agy") await agy();
 else if (engine === "opencode") await opencode();
+else if (engine === "cursor") await cursor();
 else {
   process.stderr.write(`fake-cli: unknown engine ${engine}\n`);
   process.exit(2);

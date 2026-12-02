@@ -2,7 +2,7 @@ import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { fastRecommendation, launchChoice, listCliModels, parseAgyModels, parseClaudeModels, parseCodexModels, parseOpenCodeModels, preferredEffort, recommendFast, sortEfforts, type CliModelInfo } from "../src/cli/models";
+import { fastRecommendation, launchChoice, listCliModels, parseAgyModels, parseClaudeModels, parseCodexModels, parseCursorModels, parseOpenCodeModels, preferredEffort, recommendFast, sortEfforts, type CliModelInfo } from "../src/cli/models";
 import { installFakeCli } from "../src/testing";
 
 // The model lists as each CLI reports them (fixtures written after their real output shapes). No CLI is launched.
@@ -191,6 +191,82 @@ describe("Antigravity: agy models", () => {
   });
 });
 
+describe("Cursor: cursor-agent models", () => {
+  const output = [
+    "\x1b[1mAvailable models\x1b[0m",
+    "",
+    "auto - Auto (default)",
+    "composer-2.5 - Composer 2.5",
+    "claude-4.5-sonnet - Claude 4.5 Sonnet (current)",
+    "gpt-5.2-codex - GPT-5.2 Codex",
+    "gpt-5.2-codex-low - GPT-5.2 Codex Low",
+    "gpt-5.2-codex-high - GPT-5.2 Codex High",
+    "gpt-5.2-codex-xhigh - GPT-5.2 Codex Extra High",
+    "gemini-3-flash - Gemini 3 Flash",
+    "",
+    "Tip: use cursor-agent --model <id>",
+  ].join("\n");
+
+  it("strips ANSI and status tags, folds effort siblings, keeps auto selectable, and recommends the active concrete model", () => {
+    const res = parseCursorModels(output);
+    expect(res.models).toEqual([
+      { id: "auto", label: "Auto", efforts: [] },
+      { id: "composer-2.5", label: "Composer 2.5", efforts: [] },
+      { id: "claude-4.5-sonnet", label: "Claude 4.5 Sonnet", efforts: [] },
+      { id: "gpt-5.2-codex", label: "GPT-5.2 Codex", efforts: ["low", "high", "xhigh"] },
+      { id: "gemini-3-flash", label: "Gemini 3 Flash", efforts: [] },
+    ]);
+    expect(res.recommended).toEqual({ model: "claude-4.5-sonnet" });
+    expect(res.recommendedFast).toEqual({ model: "gemini-3-flash" });
+  });
+
+  it("falls back to the first concrete model when only auto is marked default, and leaves lone -high ids unfolded", () => {
+    const text = ["Available models", "auto - Auto (default)", "foo-high - Foo High", "composer-2.5-fast - Composer 2.5 Fast"].join("\n");
+    const res = parseCursorModels(text);
+    expect(res.models.map((m) => [m.id, m.efforts])).toEqual([
+      ["auto", []],
+      ["foo-high", []],
+      ["composer-2.5-fast", []],
+    ]);
+    expect(res.recommended).toEqual({ model: "foo-high" });
+    expect(res.recommendedFast).toEqual({ model: "composer-2.5-fast" });
+  });
+
+  it("supports bulleted and JSON model outputs, and falls back from `models` to `--list-models`", async () => {
+    const bullet = ["Available models for Cursor Agent:", "  - auto (Default router)", "  - composer-2.5 (Fast / Interactive)"].join("\n");
+    expect(parseCursorModels(bullet).models).toEqual([
+      { id: "auto", label: "auto", description: "Default router", efforts: [] },
+      { id: "composer-2.5", label: "composer-2.5", description: "Fast / Interactive", efforts: [] },
+    ]);
+
+    const json = JSON.stringify({ items: [{ id: "composer-2.5", displayName: "Composer 2.5", description: "Interactive coding" }] });
+    expect(parseCursorModels(json).models).toEqual([{ id: "composer-2.5", label: "Composer 2.5", description: "Interactive coding", efforts: [] }]);
+
+    const dir = mkdtempSync(join(tmpdir(), "ng-cursor-models-"));
+    const bin = join(dir, "fake-cursor-agent");
+    writeFileSync(
+      bin,
+      `#!${process.execPath}
+const args = process.argv.slice(2);
+if (args[0] === "models") {
+  process.stderr.write("error: unknown command 'models'\\n");
+  process.exit(1);
+}
+if (args[0] === "--list-models") {
+  process.stdout.write("auto - Auto (default)\\ncomposer-2.5 - Composer 2.5\\n");
+  process.exit(0);
+}
+process.exit(2);
+`,
+    );
+    chmodSync(bin, 0o755);
+    const cat = await listCliModels("cursor", { bin });
+    expect(cat.engine).toBe("cursor");
+    expect(cat.models.map((m) => m.id)).toEqual(["auto", "composer-2.5"]);
+    expect(cat.recommended).toEqual({ model: "composer-2.5" });
+  });
+});
+
 describe("efforts", () => {
   it("preferredEffort: xhigh where offered, else the strongest below it, else the weakest above it", () => {
     expect(preferredEffort(["low", "medium", "high", "xhigh", "max"])).toBe("xhigh");
@@ -207,9 +283,11 @@ describe("efforts", () => {
     expect(sortEfforts(["max", "Low", "xhigh", "low", "turbo", "medium"])).toEqual(["low", "medium", "xhigh", "max", "turbo"]);
   });
 
-  it("launchChoice: Antigravity takes the effort as the id's suffix; Claude Code and Codex take it separately", () => {
+  it("launchChoice: Antigravity and Cursor take the effort as the id's suffix; Claude Code and Codex take it separately", () => {
     expect(launchChoice("agy", { model: "gemini-4-carbon", effort: "high" })).toEqual({ model: "gemini-4-carbon-high", effort: undefined });
     expect(launchChoice("agy", { model: "gemini-4-flash" })).toEqual({ model: "gemini-4-flash", effort: undefined });
+    expect(launchChoice("cursor", { model: "gpt-5.2-codex", effort: "xhigh" })).toEqual({ model: "gpt-5.2-codex-xhigh", effort: undefined });
+    expect(launchChoice("cursor", { model: "composer-2.5" })).toEqual({ model: "composer-2.5", effort: undefined });
     expect(launchChoice("claude", { model: "opus", effort: "xhigh" })).toEqual({ model: "opus", effort: "xhigh" });
     expect(launchChoice("codex", { model: "gpt-6-codex", effort: "high" })).toEqual({ model: "gpt-6-codex", effort: "high" });
     expect(launchChoice("codex", { model: "gpt-6-codex" })).toEqual({ model: "gpt-6-codex", effort: undefined });

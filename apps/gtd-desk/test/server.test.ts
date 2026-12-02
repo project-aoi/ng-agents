@@ -106,7 +106,7 @@ describe("boot with the real presets", () => {
   });
 
   it("requires an installed CLI at startup", async () => {
-    await expect(createDeskServer({ env: {}, detectCli: () => false })).rejects.toThrow(/claude、codex、agy、opencode/);
+    await expect(createDeskServer({ env: {}, detectCli: () => false })).rejects.toThrow(/claude、codex、agy、opencode、cursor/);
   });
 
 });

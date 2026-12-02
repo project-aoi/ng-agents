@@ -6,7 +6,13 @@ import type { CliModels } from "./types";
 
 export type AgentBackendSetting = "auto" | AgentEngine;
 
-export const DEFAULT_CLI_BINS: Readonly<Record<CliEngine, string>> = { claude: "claude", codex: "codex", agy: "agy", opencode: "opencode" };
+export const DEFAULT_CLI_BINS: Readonly<Record<CliEngine, string>> = {
+  claude: "claude",
+  codex: "codex",
+  agy: "agy",
+  opencode: "opencode",
+  cursor: "cursor-agent",
+};
 
 /**
  * The local CLI receives its own login environment, with workbench settings and parent session markers removed.
@@ -23,6 +29,7 @@ export const CLI_ENV_DROP: readonly (string | RegExp)[] = [
   /^CODEX_(THREAD_ID|SANDBOX.*|SESSION_ID|INTERNAL_.*)$/,
   /^OPENCODE_(CONFIG(?:_CONTENT|_DIR)?|DISABLE_PROJECT_CONFIG|SERVER(?:_.*)?|PASSWORD|PERMISSION|DB)$/,
   /^ANTIGRAVITY_(CONVERSATION_ID|PROJECT_ID|CSRF_TOKEN|LS_ADDRESS|SIDECAR_.*)$/,
+  /^CURSOR_(SESSION_ID|TRACE_ID|AGENT_SESSION_ID|CLI_COMPAT|INVOKED_AS)$/,
 ];
 
 /**
@@ -47,25 +54,50 @@ export function cliEnvironment(
 
 const pathEntries = (path: string) => path.split(delimiter).filter(Boolean);
 
-/** Resolve OpenCode's installer path only when no explicit binary or PATH executable takes precedence. */
+function isExecutableFile(filePath: string): boolean {
+  try {
+    accessSync(filePath, constants.X_OK);
+    return statSync(filePath).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Executable for a CLI engine. An explicit `bin` wins. OpenCode also checks `~/.opencode/bin` when it is not on
+ * `PATH`. Cursor's installer (`https://cursor.com/install`) puts the CLI at `~/.local/bin/agent` (older installs:
+ * `cursor-agent`); non-interactive shells often omit that directory from `PATH`. A bare `agent` elsewhere on `PATH`
+ * is not assumed to be Cursor.
+ */
 export function resolveCliBin(
   engine: CliEngine,
   opts: { bin?: string; env?: Record<string, string | undefined> } = {},
 ): string {
   if (opts.bin) return opts.bin;
   const bin = DEFAULT_CLI_BINS[engine];
-  if (engine !== "opencode") return bin;
   const env = opts.env ?? process.env;
-  if (env["NG_OPENCODE_BIN"]) return env["NG_OPENCODE_BIN"];
-  const dirs = pathEntries(env["PATH"] ?? "/usr/bin:/bin");
-  if (env["HOME"]) dirs.push(join(env["HOME"], ".opencode", "bin"));
+  if (engine === "opencode") {
+    if (env["NG_OPENCODE_BIN"]) return env["NG_OPENCODE_BIN"];
+    const dirs = pathEntries(env["PATH"] ?? "/usr/bin:/bin");
+    if (env["HOME"]) dirs.push(join(env["HOME"], ".opencode", "bin"));
+    for (const dir of dirs) {
+      const candidate = resolve(dir, bin);
+      if (isExecutableFile(candidate)) return candidate;
+    }
+    return bin;
+  }
+  if (engine !== "cursor") return bin;
+  if (env["NG_CURSOR_BIN"]) return env["NG_CURSOR_BIN"];
+  const dirs = pathEntries(env["PATH"] ?? "");
   for (const dir of dirs) {
-    const candidate = resolve(dir, bin);
-    try {
-      accessSync(candidate, constants.X_OK);
-      if (statSync(candidate).isFile()) return candidate;
-    } catch {
-      // Try the next location.
+    const candidate = join(dir, bin);
+    if (isExecutableFile(candidate)) return bin;
+  }
+  const home = env["HOME"]?.trim();
+  if (home) {
+    for (const name of [bin, "agent"] as const) {
+      const localBin = join(home, ".local", "bin", name);
+      if (isExecutableFile(localBin)) return localBin;
     }
   }
   return bin;
@@ -87,10 +119,11 @@ function compatibleOpenCode(version: string | null): string | null {
 /** Version of an installed CLI (`<bin> --version`), cached per binary; null when missing, incompatible or not runnable. */
 export function detectCli(engine: CliEngine, opts: { bin?: string; env?: Record<string, string | undefined>; refresh?: boolean } = {}): string | null {
   const bin = resolveCliBin(engine, opts);
-  if (opts.refresh || !versionCache.has(bin)) {
-    versionCache.set(bin, probeVersion(bin, cliEnvironment(opts.env ?? process.env, { engine })));
+  const key = `${engine}:${bin}`;
+  if (opts.refresh || !versionCache.has(key)) {
+    versionCache.set(key, probeVersion(bin, cliEnvironment(opts.env ?? process.env, { engine }), 10_000, { rejectIdeLauncher: engine === "cursor" }));
   }
-  const version = versionCache.get(bin) ?? null;
+  const version = versionCache.get(key) ?? null;
   return engine === "opencode" ? compatibleOpenCode(version) : version;
 }
 

@@ -41,7 +41,7 @@ export interface AgentLoop {
 
 export type RunOutcome = "completed" | "yielded_waiting" | "deferred_for_approval" | "cancelled" | "step_limit" | "timeout" | "refused";
 
-export const CLI_ENGINES = ["claude", "codex", "agy", "opencode"] as const;
+export const CLI_ENGINES = ["claude", "codex", "agy", "opencode", "cursor"] as const;
 export type CliEngine = typeof CLI_ENGINES[number];
 export type AgentEngine = CliEngine;
 export const CELL_ROLES = ["desk", "project", "worker", "hub", "checker", "sensor"] as const;
