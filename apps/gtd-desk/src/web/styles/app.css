@@ -2265,9 +2265,10 @@ input[type="radio"] { accent-color: var(--primary); }
   background: var(--surface-3);
   font-family: var(--font-sans);
   font-size: var(--fs-md);
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+pre.parked-body { white-space: pre-wrap; }
 
 .parked-actions {
   display: flex;
@@ -4219,8 +4220,8 @@ input[type="radio"] { accent-color: var(--primary); }
 .inbox-detail.split { gap: var(--sp-6); }
 .inbox-paper { display: grid; gap: var(--sp-3); min-width: 0; overflow-wrap: anywhere; }
 .inbox-paper > .btn { justify-self: start; }
-.inbox-detail h1 { margin: 0; font-size: var(--fs-xl); line-height: var(--lh-tight); }
-.inbox-detail h2 { font-size: var(--fs-lg); }
+.inbox-paper > h1 { margin: 0; font-size: var(--fs-xl); line-height: var(--lh-tight); }
+.inbox-actions > h2 { font-size: var(--fs-lg); }
 .inbox-paper > .banner { margin: 0; }
 .inbox-reference { display: grid; gap: var(--sp-2); min-width: 0; padding: var(--sp-3); border-radius: var(--r-md); background: var(--surface-2); color: var(--text-2); }
 .inbox-reference:empty { display: none; }
@@ -4248,8 +4249,12 @@ input[type="radio"] { accent-color: var(--primary); }
 .inbox-actions > details { min-width: 0; }
 .inbox-actions > details .inbox-choice { margin-top: var(--sp-2); }
 
-.draft-preview, .preserve-lines { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+pre.draft-preview, .preserve-lines { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+pre.draft-preview.mono { font-family: var(--font-mono); }
 .inbox-paper > .draft-preview { max-height: 320px; overflow: auto; padding: var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-2); }
+.inbox-paper > .draft-preview.md { background: var(--surface); }
+/* Let code and table rows keep their height inside a capped, scrolling preview. */
+.draft-preview.md, .parked-body.md { grid-auto-rows: max-content; }
 .inbox-paper .decisions { padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--selected); box-shadow: inset 3px 0 var(--human); }
 .inbox-paper .decision-chip { height: 30px; border-radius: var(--r-md); }
 .inbox-paper .draft-message { overflow-wrap: anywhere; }

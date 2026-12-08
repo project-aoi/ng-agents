@@ -1,7 +1,7 @@
 import { CaptureAttachments } from "../components/capture-images";
 import { Component, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { CardOption } from "@ng/protocol";
-import { EFFORT_LABELS, type Effort, type HumanItemDTO as Item, type StatusDTO } from "../../shared/api";
+import { EFFORT_LABELS, type ArtifactDTO, type Effort, type HumanItemDTO as Item, type StatusDTO } from "../../shared/api";
 import { References } from "../components/bits";
 import { Chevron } from "../components/controls";
 import { PlanEditor, hasUnsavedPlan, retainUnsavedPlans } from "../components/PlanEditor";
@@ -9,6 +9,7 @@ import { Parked } from "../components/Parked";
 import { dueText } from "../text";
 import { api } from "../api";
 import { DraftEditor, DraftRefreshNotice, retainUnsaved, useDraft } from "../components/draft";
+import { Markdown, renderInline } from "../components/markdown";
 import { Empty, ErrorState, Loading } from "../components/states";
 import { serverTimeForLocalDate, toFailure, useNavigate, useNow, useResource, useStatus, useToast, useViewKeys } from "../state";
 
@@ -395,6 +396,9 @@ function Detail({
       )}
     </div>
   );
+  const description = item.description !== item.title ? item.description : undefined;
+  const summary = item.prep?.summary;
+  const showSummary = summary && summary !== item.title && summary !== description;
   const reference = (
     <div className="inbox-reference">
       {item.source && (
@@ -405,12 +409,8 @@ function Detail({
       )}
       {item.rawInput?.text && <blockquote>{item.rawInput.text}</blockquote>}
       <CaptureAttachments items={item.attachments} />
-      {item.prep && (item.prep.summary || item.prep.checked.length > 0) && (
-        <>
-          {item.prep.summary && <p>{item.prep.summary}</p>}
-          <References items={item.prep.checked} />
-        </>
-      )}
+      {showSummary && <p>{renderInline(summary)}</p>}
+      {item.prep && <References items={item.prep.checked} />}
       {item.dueAt && <p>到期 · {dueText(item.dueAt, now)}</p>}
       {item.effort && <p>预计投入 · {EFFORT_LABELS[item.effort as Effort] ?? item.effort}</p>}
     </div>
@@ -459,7 +459,7 @@ function Detail({
               <a href={`#/agents/${encodeURIComponent(p.id)}`}>{p.title}</a>
             </p>
           ))}
-        {item.description && item.description !== item.title && <p className="preserve-lines">{item.description}</p>}
+        {description && <p className="preserve-lines">{renderInline(description)}</p>}
         {plan && (
           <section className="inbox-plan-summary">
             <p>{plan.outcome}</p>
@@ -508,7 +508,7 @@ function Detail({
             ) : focused && draft ? (
               <DraftEditor draft={draft} roomy minRows={16} />
             ) : (
-              <pre className="draft-preview">{draft?.text ?? item.artifact.body}</pre>
+              <ArtifactPreview format={item.artifact.format} text={draft?.text ?? item.artifact.body} />
             )}
           </>
         )}
@@ -542,4 +542,18 @@ function Detail({
       </aside>
     </article>
   );
+}
+
+function ArtifactPreview({ format, text }: { format: ArtifactDTO["format"]; text: string }) {
+  if (format === "markdown") return <Markdown className="draft-preview" text={text} />;
+  if (format === "json") {
+    let body = text;
+    try {
+      body = JSON.stringify(JSON.parse(text), null, 2);
+    } catch {
+      // An unfinished local edit can still be previewed as source.
+    }
+    return <pre className="draft-preview mono">{body}</pre>;
+  }
+  return <pre className="draft-preview">{text}</pre>;
 }

@@ -4,6 +4,7 @@ import { request } from "../api";
 import { toFailure, useNow, useToast } from "../state";
 import type { DraftApi } from "./draft";
 import { Spinner } from "./controls";
+import { Markdown } from "./markdown";
 export function Parked(props: { draft: DraftApi; structured?: boolean }) {
   const parked = (props.draft.conflict ?? props.draft.base).parked;
   const toast = useToast();
@@ -38,7 +39,9 @@ export function Parked(props: { draft: DraftApi; structured?: boolean }) {
             </span>
           </div>
           {p.note && <p className="parked-note">{p.note}</p>}
-          <pre className="parked-body">{p.body}</pre>
+          {p.format === "markdown"
+            ? <Markdown className="parked-body" text={p.body} />
+            : <pre className="parked-body">{p.body}</pre>}
           <div className="parked-actions">
             {!props.structured && <button
               type="button"
