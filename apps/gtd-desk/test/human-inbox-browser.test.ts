@@ -146,6 +146,78 @@ function beforeUnloadPrevented() {
 }
 const writes = () => requests.filter((x) => x.method !== "GET");
 
+it.each(["action", "decision"] as const)("renders the %s Markdown preview, including unsaved source edits", async (category) => {
+  const script = "<script>/* inert sample */</script>";
+  const source = ["## 结论", "- 核对 `main`", "- [说明](https://example.com/notes)", "", script, "[不安全链接](javascript:void(0))"].join("\n");
+  const draft = { ...artifact(1, source), artifactId: `markdown-${category}`, format: "markdown" as const };
+  const item = { ...card(category, "审阅交付", draft), category };
+  await mount(() => [item], () => { throw Error("预览不应保存草稿"); }, () => [draft.artifactId]);
+
+  const preview = () => document.querySelector(".draft-preview")!;
+  expect(preview().querySelector("h2")?.textContent).toBe("结论");
+  expect(preview().querySelector("ul li code")?.textContent).toBe("main");
+  expect([...preview().querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["说明", "https://example.com/notes"]]);
+  expect(preview().querySelector("script")).toBeNull();
+  expect(preview().textContent).toContain(script);
+  expect(preview().textContent).toContain("不安全链接");
+  expect(document.querySelector("pre.draft-preview")).toBeNull();
+  expect(document.querySelector("textarea")).toBeNull();
+
+  await click("展开专注编辑");
+  const field = document.querySelector("textarea")!;
+  expect(field.value).toBe(source);
+  expect(preview()).toBeNull();
+  await typeText(field, "## 本地修订\n\n- 核对 `release`");
+  await click("回到事项");
+  expect(document.querySelector("textarea")).toBeNull();
+  expect(preview().querySelector("h2")?.textContent).toBe("本地修订");
+  expect(preview().querySelector("ul li code")?.textContent).toBe("release");
+  expect(writes()).toEqual([]);
+});
+
+it.each([
+  { format: "text", body: "## 原样保留\n`main`", expected: "## 原样保留\n`main`" },
+  { format: "json", body: '{"branch":"main"}', expected: '{\n  "branch": "main"\n}' },
+  { format: "json", body: '{"branch":', expected: '{"branch":' },
+] as const)("shows a $format preview of $body in a pre element", async ({ format, body, expected }) => {
+  const item = card("raw", "核对资料", { ...artifact(1, body), format });
+  await mount(() => [item], () => { throw Error("浏览事项仅需读取"); });
+  expect(document.querySelector("pre.draft-preview")?.textContent).toBe(expected);
+});
+
+it("renders parked Markdown while appending its source to the draft", async () => {
+  const body = "## 补充依据\n\n- 检查 `main`";
+  const draft = { ...artifact(1, "## 主人草稿"), artifactId: "with-parked", format: "markdown" as const };
+  draft.parked.push({
+    id: "parked-md", basedOnVersion: 1, format: "markdown", body, createdAt: 10,
+    dismiss: { id: "dismiss", label: "移除补充", primary: false, group: "main" },
+  });
+  const item = card("with-parked", "核对报告", draft);
+  await mount(() => [item], () => { throw Error("追加后仍需手动保存草稿"); }, () => [draft.artifactId]);
+
+  expect(document.querySelector(".parked-body h2")?.textContent).toBe("补充依据");
+  expect(document.querySelector(".parked-body li code")?.textContent).toBe("main");
+  expect(document.querySelector("pre.parked-body")).toBeNull();
+  await click("追加到草稿末尾");
+  await click("展开专注编辑");
+  expect(document.querySelector("textarea")?.value).toBe(`${draft.body}\n\n${body}\n`);
+  expect(writes()).toEqual([]);
+});
+
+it("shows a repeated next step once and retains its checked references", async () => {
+  const description = "核对 `release`";
+  const item = {
+    ...card("action", "确认发布", artifact(1, "文稿")), category: "action" as const, description,
+    prep: { summary: description, checked: [{ label: "检查记录", uri: "https://example.com/checks" }] },
+  };
+  await mount(() => [item], () => { throw Error("浏览事项仅需读取"); });
+  expect(document.querySelector(".inbox-reference a")?.textContent).toBe("检查记录");
+  expect(document.querySelector(".inbox-reference p")).toBeNull();
+  expect(document.querySelector(".preserve-lines code")?.textContent).toBe("release");
+  await click("展开专注编辑");
+  expect(document.querySelector(".preserve-lines")?.textContent).toBe("核对 release");
+});
+
 it("opens the linked card on first load and prevents confirming over a hidden unsaved plan", async () => {
   const proposal = {title: "原稿", outcome: "交付", actions: []};
   let visible = true;
