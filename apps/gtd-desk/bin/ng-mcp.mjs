@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// MCP server (stdio) for an external main agent — Claude Code, Codex CLI, Antigravity, or any MCP client — to drive
-// a running ng-agents workbench (docs/05 principle 1: the second entrance). It is a thin proxy: the tool list, the
+// MCP server (stdio) for an external main agent — Claude Code, Codex CLI, Antigravity, Cursor, or any MCP client — to
+// drive a running ng-agents workbench (docs/05 principle 1: the second entrance). It is a thin proxy: the tool list, the
 // server instructions and every call are served by the workbench's own agent API (`/api/agent/tools`), so this file
 // never goes out of date with the server it talks to.
 //
@@ -21,7 +21,9 @@ import { createInterface } from "node:readline";
 const base = (process.env.NG_DESK_URL || "http://127.0.0.1:8790").replace(/\/+$/, "");
 const SUPPORTED = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const CALL_TIMEOUT_MS = Number(process.env.NG_MCP_TIMEOUT_MS) || 120_000;
-const CELL_ID = (process.env.NG_WORKBENCH_CELL_ID || "").trim();
+const rawCellId = (process.env.NG_WORKBENCH_CELL_ID || "").trim();
+// Ignore unexpanded `${env:...}` placeholders if a client config passed one literally when the variable was unset.
+const CELL_ID = /^\$\{.*\}$/.test(rawCellId) ? "" : rawCellId;
 const SESSION = randomUUID().replace(/-/g, "").slice(0, 12);
 let clientName = "mcp";
 /** This session's conversation with the owner: the client's name and a random part, e.g. "codex-mcp-client-3f9a…". */

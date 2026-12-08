@@ -30,6 +30,7 @@ import { raceAbort } from "../loop";
 import { agyAdapter } from "./adapters/agy";
 import { claudeAdapter } from "./adapters/claude";
 import { codexAdapter } from "./adapters/codex";
+import { cursorAdapter } from "./adapters/cursor";
 import { startToolBridge, type BridgeCallResult, type ToolBridge } from "./bridge";
 import { opencodeAdapter } from "./adapters/opencode";
 import { cliEnvironment, detectCli, OPENCODE_MIN_VERSION, resolveCliBin } from "./env";
@@ -66,6 +67,8 @@ export function cliAdapterFor(engine: CliEngine): CliAdapter {
       return agyAdapter();
     case "opencode":
       return opencodeAdapter();
+    case "cursor":
+      return cursorAdapter();
   }
 }
 

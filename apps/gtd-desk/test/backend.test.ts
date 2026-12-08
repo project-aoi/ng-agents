@@ -5,8 +5,17 @@ describe("CLI selection", () => {
   it("discovers all installed CLIs in order and uses the first as default", () => {
     const choice = selectBackend({}, { detect: engine => engine !== "claude" });
     expect(choice.engine).toBe("codex");
-    expect(choice.runners).toEqual(["codex", "agy", "opencode"]);
-    expect(Object.keys(choice.kernelOptions.cli ?? {})).toEqual(["codex", "agy", "opencode"]);
+    expect(choice.runners).toEqual(["codex", "agy", "opencode", "cursor"]);
+    expect(Object.keys(choice.kernelOptions.cli ?? {})).toEqual(["codex", "agy", "opencode", "cursor"]);
+    expect(choice.kernelOptions.cli?.cursor?.bin).toBe("cursor-agent");
+  });
+
+  it("checks NG_CURSOR_BIN and passes its tier models", () => {
+    const env = { NG_AGENT_BACKEND: "cursor", NG_CURSOR_BIN: "/tools/cursor-agent", NG_CURSOR_MODEL_STRONG: "composer-2.5" };
+    const choice = selectBackend(env, { detect: (engine, bin) => engine === "cursor" && bin === env.NG_CURSOR_BIN });
+    expect(choice.runners).toEqual(["cursor"]);
+    expect(choice.kernelOptions).toEqual({ agentBackend: "cursor", cli: { cursor: { bin: env.NG_CURSOR_BIN, models: { strong: "composer-2.5" }, env } } });
+    expect(() => selectBackend(env, { detect: () => false })).toThrow(/NG_CURSOR_BIN/);
   });
 
   it("checks the configured binary and passes its tier models", () => {

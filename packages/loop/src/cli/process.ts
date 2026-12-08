@@ -417,12 +417,29 @@ export function descendants(root: number): number[] {
   return processDescendants(root);
 }
 
-/** `<bin> --version` → first version-looking token, or null when the binary is missing or broken. */
-export function probeVersion(bin: string, env: Record<string, string | undefined> = process.env, timeoutMs = 10_000): string | null {
+/**
+ * Desktop Electron launchers (`cursor --version`, `code --version`) print `<semver>\n<40-char commit sha>\n<arch>`.
+ * They open editor windows rather than running a headless agent CLI, and `cursor agent` auto-installs over the network
+ * when `cursor-agent` is absent — so `probeVersion` rejects them when probing an agent CLI.
+ */
+export function isIdeDesktopVersionOutput(text: string): boolean {
+  const lines = text.trim().split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  return lines.length >= 3 && /^[0-9a-f]{40}$/i.test(lines[1]!) && /^(arm64|x64|ia32|armhf|arm|ppc64|s390x)$/i.test(lines[2]!);
+}
+
+/** `<bin> --version` → first version-looking token, or null when the binary is missing, broken, or an IDE window launcher. */
+export function probeVersion(
+  bin: string,
+  env: Record<string, string | undefined> = process.env,
+  timeoutMs = 10_000,
+  opts: { rejectIdeLauncher?: boolean } = {},
+): string | null {
   try {
-    const r = spawnSync(bin, ["--version"], { env: env as NodeJS.ProcessEnv, encoding: "utf8", timeout: timeoutMs, stdio: ["ignore", "pipe", "pipe"] });
+    const childEnv = opts.rejectIdeLauncher ? { ...env, CURSOR_CLI_BLOCK_CURSOR_AGENT: "true" } : env;
+    const r = spawnSync(bin, ["--version"], { env: childEnv as NodeJS.ProcessEnv, encoding: "utf8", timeout: timeoutMs, stdio: ["ignore", "pipe", "pipe"] });
     if (r.error || r.status !== 0) return null;
     const text = `${r.stdout ?? ""}\n${r.stderr ?? ""}`;
+    if (opts.rejectIdeLauncher && isIdeDesktopVersionOutput(text)) return null;
     return /\d+\.\d+(?:\.\d+)?(?:[-+.\w]*)?/.exec(text)?.[0] ?? (text.trim().split("\n")[0] || null);
   } catch {
     return null;

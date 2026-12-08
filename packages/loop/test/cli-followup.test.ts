@@ -49,7 +49,7 @@ async function waitFor(cond: () => boolean, what: string, ms = 10_000): Promise<
   }
 }
 
-const ENGINES: CliEngine[] = ["claude", "codex", "agy", "opencode"];
+const ENGINES: CliEngine[] = ["claude", "codex", "agy", "opencode", "cursor"];
 
 describe.each(ENGINES)("follow-ups with a fake %s", (engine) => {
   it("a message that arrives mid-turn is delivered when the turn ends by itself — on the same session, without interrupting anything", async () => {
@@ -114,9 +114,9 @@ describe.each(ENGINES)("follow-ups with a fake %s", (engine) => {
       // Claude Code takes a mid-turn user message on stdin and answers it after the current turn.
       expect(said).toContain("end of the first turn");
     } else {
-      // No live input (codex) or cancel-then-prompt (agy): the turn in flight is abandoned for the correction.
+      // No live input (codex) or cancel-then-prompt (agy/cursor): the turn in flight is abandoned for the correction.
       expect(said).not.toContain("end of the first turn");
-      expect(s.fake.log().some(e => engine === "agy" ? e.type === "cancel" : e.type === "sigterm")).toBe(true);
+      expect(s.fake.log().some(e => (engine === "agy" || engine === "cursor") ? e.type === "cancel" : e.type === "sigterm")).toBe(true);
     }
   });
 

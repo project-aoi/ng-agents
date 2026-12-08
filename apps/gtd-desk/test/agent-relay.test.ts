@@ -395,6 +395,29 @@ describe("MCP server", () => {
     }
   });
 
+  it("ships a valid Cursor plugin manifest and ignores unexpanded ${env:...} placeholders in NG_WORKBENCH_CELL_ID", async () => {
+    const kitDir = fileURLToPath(new URL("../main-agent/ng-desk/", import.meta.url));
+    const cursorPlugin = JSON.parse(readFileSync(join(kitDir, ".cursor-plugin", "plugin.json"), "utf8")) as Record<string, unknown>;
+    expect(cursorPlugin).toMatchObject({ name: "ng-desk", skills: "./skills/", mcpServers: "./mcp_config.json" });
+    const mcpCfg = JSON.parse(readFileSync(join(kitDir, String(cursorPlugin["mcpServers"])), "utf8")) as { mcpServers: Record<string, { command: string }> };
+    expect(mcpCfg.mcpServers["ng-desk"]?.command).toBe("ng-desk-mcp");
+    expect(readFileSync(join(kitDir, "skills", "ng-desk", "SKILL.md"), "utf8")).toContain("name: ng-desk");
+
+    const d = await bootDesk({ port: 0 });
+    const { url } = await d.server.listen();
+    const mcp = startMcp({ NG_DESK_URL: url, NG_WORKBENCH_CELL_ID: "${env:NG_WORKBENCH_CELL_ID}" });
+    try {
+      mcp.send({ id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "cursor-vscode", version: "1.0" } } });
+      await mcp.next();
+      mcp.send({ id: 2, method: "tools/list" });
+      const list = (await mcp.next()) as { result: { tools: Array<{ name: string }> } };
+      expect(list.result.tools.some((t) => t.name === "workbench_overview")).toBe(true);
+      expect(list.result.tools.some((t) => t.name === "not_available_in_workbench_cell")).toBe(false);
+    } finally {
+      mcp.close();
+    }
+  });
+
   it("names each session with its own conversation id; an explicit one still wins (E35)", async () => {
     const d = await bootDesk({ port: 0 });
     const { url } = await d.server.listen();

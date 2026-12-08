@@ -1,0 +1,20 @@
+{
+  "name": "ng-desk",
+  "displayName": "ng-agents GTD Workbench",
+  "version": "0.1.0",
+  "description": "Connects Cursor as the external main agent for the local ng-agents GTD workbench via MCP and workflow skills.",
+  "author": {
+    "name": "ar8327"
+  },
+  "license": "MIT",
+  "logo": "assets/logo.svg",
+  "keywords": [
+    "gtd",
+    "workbench",
+    "ng-agents",
+    "mcp",
+    "todo"
+  ],
+  "skills": "./skills/",
+  "mcpServers": "./mcp_config.json"
+}

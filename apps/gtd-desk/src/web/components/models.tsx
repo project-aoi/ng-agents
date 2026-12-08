@@ -41,7 +41,6 @@ const ROLES: Array<{ key: CellRoleDTO; label: string; hint: string; tier: ModelT
 const AUTO = "";
 const INHERIT = "";
 const DEFAULT_EFFORT = "";
-
 /** "Opus 5.5 · xhigh" */
 function choiceText(c: ModelChoiceDTO | null | undefined): string | null {
   if (!c) return null;

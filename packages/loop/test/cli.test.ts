@@ -118,11 +118,13 @@ function systemTexts(s: Setup): string[] {
         ? log.filter((e) => e.type === "codex_config").map((e) => e["developerInstructions"])
         : s.fake.engine === "opencode"
           ? log.filter((e) => e.type === "opencode_config").map((e) => e["system"])
+          : s.fake.engine === "cursor"
+            ? log.filter((e) => e.type === "cursor_system").map((e) => e["text"])
           : log.filter((e) => e.type === "acp_session").map((e) => e["systemPrompt"]);
   return texts.filter((t): t is string => typeof t === "string");
 }
 
-const ENGINES: CliEngine[] = ["claude", "codex", "agy", "opencode"];
+const ENGINES: CliEngine[] = ["claude", "codex", "agy", "opencode", "cursor"];
 
 describe.each(ENGINES)("CLI loop with a fake %s", (engine) => {
   it("runs a kernel tool through the MCP bridge, mirrors the transcript and records the session (read-only cell)", async () => {
@@ -240,7 +242,7 @@ describe.each(ENGINES)("CLI loop with a fake %s", (engine) => {
     // the cell's frozen system text first, then the kernel's note
     expect(system!.startsWith("You are a test cell.\n\n## How this cell runs\n")).toBe(true);
     expect(system).toContain('- Kernel tools: the MCP server "ng" provides them (');
-    expect(system).toContain(`this client names them like ${engine === "agy" ? "mcp_ng_" : engine === "opencode" ? "ng_" : "mcp__ng__"}`);
+    expect(system).toContain(`this client names them like ${engine === "agy" || engine === "cursor" ? "mcp_ng_" : engine === "opencode" ? "ng_" : "mcp__ng__"}`);
     // nobody is at the terminal: the CLI's ask-the-user / plan-approval features are ruled out
     expect(system).toContain("- Nobody is at this terminal. Never use this CLI's ask-the-user or plan-approval features");
     expect(system).toContain("To ask the owner something, use the kernel tools");
@@ -380,6 +382,12 @@ describe.each(ENGINES)("CLI loop with a fake %s", (engine) => {
       expect(l2!.argv).toEqual(expect.arrayContaining(["--session", rec.sessionId]));
       expect(s.fake.log().filter((e) => e.type === "session_probe_env")).toMatchObject([{ disableModelsFetch: "1" }]);
       expect(systemTexts(s)).toEqual([expect.stringContaining("You are a test cell."), expect.stringContaining("You are a test cell.")]);
+    } else if (engine === "cursor") {
+      const sessions = s.fake.log().filter((e) => e.type === "acp_session");
+      expect(sessions[0]).toMatchObject({ method: "session/new" });
+      expect(sessions[1]).toMatchObject({ method: "session/load" });
+      expect(s.fake.log().filter((e) => e.type === "cursor_system")).toHaveLength(1);
+      expect(r2.ports.log.evidence.some((e) => e.kind === "assistant_text" && e.text.includes("REPLAYED_HISTORY"))).toBe(false);
     } else {
       const sessions = s.fake.log().filter((e) => e.type === "acp_session");
       expect(sessions[0]).toMatchObject({ method: "session/new" });
@@ -444,7 +452,7 @@ describe.each(ENGINES)("CLI loop with a fake %s", (engine) => {
     } else {
       expect(launches(s)).toHaveLength(1);
     }
-    if (engine === "agy") expect(s.fake.log().some((e) => e.type === "cancel")).toBe(true);
+    if (engine === "agy" || engine === "cursor") expect(s.fake.log().some((e) => e.type === "cancel")).toBe(true);
   }, 30_000);
 
   it("rebuilds from the SQLite fork point when the parent CLI advanced",async()=>{
@@ -708,7 +716,7 @@ describe.each(ENGINES)("CLI loop with a fake %s", (engine) => {
     expect(await runOf(s, child)).toBe("completed");
     const l = launches(s)[1]!;
     const prompt = s.fake.prompts()[1]!;
-    if (engine === "agy" || engine === "opencode") {
+    if (engine === "agy" || engine === "opencode" || engine === "cursor") {
       expect(l.session).toBeUndefined();
       expect(prompt).toContain("parent's answer"); // rendered history instead
     } else {
@@ -850,11 +858,11 @@ describe("CLI loop errors", () => {
     expect(first.ports.state.get(CLI_SESSION_KEY)).toBeFalsy();
   });
 
-  it.each(["claude", "agy"] as const)("%s requeues an unconfirmed live steer and delivers it once on resume", async engine => {
+  it.each(["claude", "agy", "cursor"] as const)("%s requeues an unconfirmed live steer and delivers it once on resume", async engine => {
     const hold = join(tempDir("cancelled-turn"), "release");
     const gateArgs = {kind:"escalation", title:"确认", summary:"waiting for input", escalation:{reason:"blocked", explanation:"waiting"}};
     const turns: FakeCliTurn[] = [{acknowledgeCancelDuringTool: true, actions:[{mcp:"request_approval",args:gateArgs}]}];
-    if (engine === "agy") turns.push({actions: [{waitFile: hold}]});
+    if (engine === "agy" || engine === "cursor") turns.push({actions: [{waitFile: hold}]});
     turns.push({actions: [{text: "continued"}]});
     const s = setup(engine, turns, {endRunGraceMs:100});
     const first = s.run();
@@ -871,7 +879,7 @@ describe("CLI loop errors", () => {
     await waitFor(() => first.ports.log.evidence.some(e => e.kind === "tool_call" && e.name === "request_approval"), "request_approval tool entered");
     first.ports.pushSteer("review the red folder");
     await waitFor(() => first.ports.log.evidence.some(e => e.kind === "system_note" && e.envelopeId === "steer_1"), "steer written during tool");
-    if (engine === "agy") await waitFor(() => s.fake.log().some(e => e.type === "waiting_file" && e.path === hold), "steer started its next turn");
+    if (engine === "agy" || engine === "cursor") await waitFor(() => s.fake.log().some(e => e.type === "waiting_file" && e.path === hold), "steer started its next turn");
     releaseAuth();
     expect(await outcome).toBe("deferred_for_approval");
     expect(first.ports.log.requeued.flatMap(r=>r.envelopeIds)).toEqual(["steer_1"]);

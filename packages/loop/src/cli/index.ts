@@ -32,6 +32,7 @@ export { claudeAdapter, claudeArgs, claudeBuiltinTools } from "./adapters/claude
 export { codexAdapter, codexArgs, codexSandboxMode, WORKBENCH_AGENT_PLUGIN } from "./adapters/codex";
 export { agyAdapter, agyArgs, agyPermissionAllowed } from "./adapters/agy";
 export { opencodeAdapter, opencodeArgs } from "./adapters/opencode";
+export { cursorAdapter, cursorArgs, cursorPermissionAllowed } from "./adapters/cursor";
 export { kernelSystem } from "./instructions";
 export { renderTranscript, tailText, freshPrompt, forkNoteIndex, FORK_NOTE_PREFIX } from "./render";
 export {
@@ -39,6 +40,7 @@ export {
   createCliOwner,
   isCliOwnerAlive,
   descendants,
+  isIdeDesktopVersionOutput,
   probeVersion,
   reapOrphanedCliProcesses,
   probeOrphanCliCell,
@@ -56,6 +58,7 @@ export {
   parseCodexModels,
   parseAgyModels,
   parseOpenCodeModels,
+  parseCursorModels,
   preferredEffort,
   recommendFast,
   fastRecommendation,
