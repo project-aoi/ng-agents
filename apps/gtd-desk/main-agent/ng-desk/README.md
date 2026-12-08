@@ -41,6 +41,16 @@ Interactive Codex asks before each workbench call. `codex exec` cannot ask and r
 default_tools_approval_mode = "approve"
 ```
 
+## TraeX as an external main agent
+
+With the workbench running, register the same stdio MCP server from the repository root:
+
+```bash
+traex mcp add ng-desk -- node "$PWD/apps/gtd-desk/bin/ng-mcp.mjs"
+```
+
+Set `--env NG_DESK_URL=http://127.0.0.1:<port>` on `mcp add` if the workbench uses another port. The tool list and instructions come from the workbench itself. This MCP connection controls the workbench; choosing `traex` as a background Runner is configured separately in the workbench's model panel.
+
 ## Inside the workbench's own cells
 
 The workbench's background cells run the same CLIs on the same home directory, so they may load this plugin too. They must not get the owner's control plane ([2026-11-23 audit](../../../../docs/03-bugs/audits/2026-11-23-codex-e2e-workflows.md), E01). The workbench starts every background CLI with `NG_WORKBENCH_CELL_ID=<cellId>`; when the MCP server sees it, it offers no workbench tool and makes no HTTP call: `initialize` and `tools/list` answer normally, with one inert tool, `not_available_in_workbench_cell`, whose text says the owner's control plane is not available inside a workbench cell and that the ng-desk skill does not apply there. Calling it returns the same text as an error.

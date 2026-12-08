@@ -5,8 +5,8 @@ describe("CLI selection", () => {
   it("discovers all installed CLIs in order and uses the first as default", () => {
     const choice = selectBackend({}, { detect: engine => engine !== "claude" });
     expect(choice.engine).toBe("codex");
-    expect(choice.runners).toEqual(["codex", "agy", "opencode"]);
-    expect(Object.keys(choice.kernelOptions.cli ?? {})).toEqual(["codex", "agy", "opencode"]);
+    expect(choice.runners).toEqual(["codex", "agy", "opencode", "traex"]);
+    expect(Object.keys(choice.kernelOptions.cli ?? {})).toEqual(["codex", "agy", "opencode", "traex"]);
   });
 
   it("checks the configured binary and passes its tier models", () => {
@@ -19,6 +19,16 @@ describe("CLI selection", () => {
 
   it("rejects an unknown engine", () => {
     expect(() => selectBackend({ NG_AGENT_BACKEND: "invalid" })).toThrow(/unknown backend/);
+  });
+
+  it("selects TraeX with its own binary and tier models", () => {
+    const env = { NG_AGENT_RUNNERS: "traex,codex", NG_TRAEX_BIN: "/tools/traex", NG_TRAEX_MODEL_FAST: "traex-flash" };
+    const choice = selectBackend(env, { detect: (_, bin) => bin === env.NG_TRAEX_BIN || bin === "codex" });
+    expect(choice).toMatchObject({
+      engine: "traex", runners: ["traex", "codex"],
+      kernelOptions: { agentBackend: "traex", cli: { traex: { bin: env.NG_TRAEX_BIN, models: { fast: "traex-flash" }, env } } },
+    });
+    expect(() => selectBackend(env, { detect: (_, bin) => bin === "codex" })).toThrow(/NG_TRAEX_BIN/);
   });
 
   it("uses the ordered runner list and prepares each runner's own executable and models", () => {

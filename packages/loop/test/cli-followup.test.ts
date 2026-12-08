@@ -2,7 +2,7 @@ import { mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createEnvelope, createRegistry, ManualClock, PAYLOAD, steerNoteText, type CliEngine, type Registry, type RunOutcome } from "@ng/protocol";
+import { CLI_ENGINES, createEnvelope, createRegistry, ManualClock, PAYLOAD, steerNoteText, type CliEngine, type Registry, type RunOutcome } from "@ng/protocol";
 import { cliAdapterFor, createCliAgentLoop, registerStandardToolsets, STANDARD_TOOLSETS, type CliEvent, type LaunchRequest } from "../src";
 import { createFakeRun, installFakeCli, type FakeCliTurn } from "../src/testing";
 
@@ -49,7 +49,7 @@ async function waitFor(cond: () => boolean, what: string, ms = 10_000): Promise<
   }
 }
 
-const ENGINES: CliEngine[] = ["claude", "codex", "agy", "opencode"];
+const ENGINES = CLI_ENGINES;
 
 describe.each(ENGINES)("follow-ups with a fake %s", (engine) => {
   it("a message that arrives mid-turn is delivered when the turn ends by itself — on the same session, without interrupting anything", async () => {
@@ -83,8 +83,8 @@ describe.each(ENGINES)("follow-ups with a fake %s", (engine) => {
     // One session throughout: live input for claude/agy, a resume of the same session for Codex and OpenCode.
     const sessions = new Set(log.filter((e) => e.type === "prompt").map((e) => e["session"]));
     expect(sessions.size).toBe(1);
-    expect(s.fake.launches()).toHaveLength(engine === "codex" || engine === "opencode" ? 2 : 1);
-    if (engine === "codex") expect(s.fake.launches()[1]).toContain("resume");
+    expect(s.fake.launches()).toHaveLength(engine === "codex" || engine === "traex" || engine === "opencode" ? 2 : 1);
+    if (engine === "codex" || engine === "traex") expect(s.fake.launches()[1]).toContain("resume");
     if (engine === "opencode") {
       expect(s.fake.launches()[1]).toContain("--session");
       expect(log.filter((e) => e.type === "session_probe")).toEqual([]);

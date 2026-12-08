@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import type { CliEngine } from "@ng/protocol";
+import { cliAdapterFor } from "../src/cli/loop";
 import { agyAdapter, agyArgs, agyPermissionAllowed } from "../src/cli/adapters/agy";
 import { claudeAdapter, claudeArgs, claudeBuiltinTools } from "../src/cli/adapters/claude";
 import { codexAdapter, codexArgs, codexSandboxMode } from "../src/cli/adapters/codex";
@@ -138,7 +139,8 @@ describe("claude adapter", () => {
   });
 });
 
-describe("codex adapter", () => {
+describe.each(["codex", "traex"] as const)("%s adapter", (engine) => {
+  const adapter = cliAdapterFor(engine);
   interface Row {
     name: CaseName;
     mode: "read-only" | "danger-full-access";
@@ -152,10 +154,11 @@ describe("codex adapter", () => {
   ];
 
   it.each(rows)("$name: fresh exec", (row) => {
-    const req = launch("codex", capsOf(row.name));
+    const req = launch(engine, capsOf(row.name));
     expect(codexSandboxMode(req.caps)).toBe(row.mode);
-    const argv = codexArgs(req);
-    expect(codexAdapter().createDriver(req).argv).toEqual(["codex", ...argv]);
+    const driver = adapter.createDriver(req);
+    const argv = driver.argv.slice(1);
+    expect(driver.argv[0]).toBe(engine);
     expect(argv[0]).toBe("exec");
     expect(after(argv, "-s")).toBe(row.mode);
     expect(after(argv, "-C")).toBe(ROOT);
@@ -169,11 +172,12 @@ describe("codex adapter", () => {
     expect(cfg).toContain('mcp_servers.ng.default_tools_approval_mode="approve"');
     expect(cfg).toContain('developer_instructions="SYSTEM TEXT"');
     expect(cfg.includes('web_search="live"')).toBe(row.webSearch);
+    if (engine === "traex") expect(cfg).toContain('mcp_servers.ng-desk={command="node",enabled=false}');
   });
 
   it.each(rows)("$name: resume and fork carry the same sandbox as config", (row) => {
     for (const mode of ["resume", "fork"] as const) {
-      const argv = codexArgs(launch("codex", capsOf(row.name), { session: { id: "thread-1", mode } }));
+      const argv = adapter.createDriver(launch(engine, capsOf(row.name), { session: { id: "thread-1", mode } })).argv.slice(1);
       expect(argv.slice(0, 2)).toEqual(["exec", mode]);
       expect(argv).not.toContain("-s");
       expect(argv.slice(-2)).toEqual(["thread-1", "-"]);
@@ -183,11 +187,12 @@ describe("codex adapter", () => {
       expect(cfg.includes('web_search="live"')).toBe(row.webSearch);
       expect(cfg.some((c) => c.startsWith("developer_instructions="))).toBe(mode==="fork");
       expect(argv.includes("-C")).toBe(mode==="fork");
+      if (engine === "traex") expect(cfg).toContain('mcp_servers.ng-desk={command="node",enabled=false}');
     }
   });
 
   it("describes each mode truthfully", () => {
-    const d = (name: CaseName) => codexAdapter().describePermissions(capsOf(name));
+    const d = (name: CaseName) => adapter.describePermissions(capsOf(name));
     expect(d("host-write")).toContain("host access, writing");
     expect(d("host-write")).toContain("danger-full-access");
     expect(d("host-write")).toContain(HOST_UNSANDBOXED);
@@ -297,8 +302,8 @@ function feeder(driver: CliDriver, io = recordingIo()) {
   return (...msgs: unknown[]): CliEvent[] => msgs.flatMap((m) => driver.onLine(JSON.stringify(m), io));
 }
 
-describe("codex driver: items", () => {
-  const codex = () => feeder(codexAdapter().createDriver(launch("codex", capsOf("host-write"))));
+describe.each(["codex", "traex"] as const)("%s driver: items", (engine) => {
+  const codex = () => feeder(cliAdapterFor(engine).createDriver(launch(engine, capsOf("host-write"))));
   const completed = (item: Record<string, unknown>) => ({ type: "item.completed", item });
   const started = (item: Record<string, unknown>) => ({ type: "item.started", item });
 
@@ -367,7 +372,7 @@ describe("codex driver: items", () => {
       expect(feed(completed(item))).toEqual([]);
     }
     expect(feed(completed({ id: "i6", type: "agent_message", text: "Done." }))).toEqual([{ type: "text", text: "Done." }]);
-    expect(feed(completed({ id: "i7", type: "error", message: "stream disconnected" }))).toEqual([{ type: "notice", text: "codex: stream disconnected" }]);
+    expect(feed(completed({ id: "i7", type: "error", message: "stream disconnected" }))).toEqual([{ type: "notice", text: `${engine}: stream disconnected` }]);
     // another MCP server's call is the agent's own tool: mirrored
     expect(feed(completed({ id: "i8", type: "mcp_tool_call", server: "github", tool: "get_pr", arguments: { n: 1 }, result: { content: [{ type: "text", text: "PR #1" }] }, status: "completed" }))).toEqual([
       { type: "tool_start", id: "i8", name: "github.get_pr", input: { n: 1 } },

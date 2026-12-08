@@ -6,7 +6,7 @@ import { CLI_ENGINES, createRegistry, type CliEngine } from "@ng/protocol";
 import { CLI_SESSION_KEY, createCliAgentLoop, cliBinsFromEnv, cliModelsFromEnv, registerStandardToolsets, STANDARD_TOOLSETS, type CliDebugEvent, type CliSessionRecord } from "../src";
 import { createFakeRun } from "../src/testing";
 
-// Opt-in: spends a little of the owner's CLI subscription. NG_LIVE_CLI=claude,codex,agy,opencode (or "all").
+// Opt-in: spends a little of the owner's CLI subscription. NG_LIVE_CLI=claude,codex,agy,opencode,traex (or "all").
 const wanted = new Set(
   (process.env["NG_LIVE_CLI"] ?? "")
     .split(",")
